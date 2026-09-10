@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { DesktopProjectState } from "../../../../shared/desktop-api.js";
+import type { DesktopProjectState, MaterialImportTask } from "../../../../shared/desktop-api.js";
 import type { CreativeSidebarId } from "../../ui-types.js";
 import { ChatPanel } from "./ChatPanel.js";
 import { DocumentWorkspace, documentTabKey, type DocumentTab } from "./DocumentWorkspace.js";
@@ -16,6 +16,10 @@ export interface CreativeWorkspaceProps {
   readonly onOpenMaterial: (title: string) => void;
   readonly onRenameMaterial: (title: string, newTitle: string) => Promise<boolean>;
   readonly onDeleteMaterial: (title: string) => Promise<boolean>;
+  readonly materialImportTasks: readonly MaterialImportTask[];
+  readonly importsExpanded: boolean;
+  readonly onToggleMaterialImports: () => void;
+  readonly onCleanupMaterialImport: (taskId: string) => Promise<boolean>;
   readonly onActivateDocument: (tab: DocumentTab) => void;
   readonly onCloseDocument: (tab: DocumentTab) => void;
 }
@@ -29,6 +33,10 @@ export function CreativeWorkspace({
   onOpenMaterial,
   onRenameMaterial,
   onDeleteMaterial,
+  materialImportTasks,
+  importsExpanded,
+  onToggleMaterialImports,
+  onCleanupMaterialImport,
   onActivateDocument,
   onCloseDocument,
 }: CreativeWorkspaceProps): ReactNode {
@@ -51,6 +59,10 @@ export function CreativeWorkspace({
           onOpenMaterial={onOpenMaterial}
           onRenameMaterial={onRenameMaterial}
           onDeleteMaterial={onDeleteMaterial}
+          materialImportTasks={materialImportTasks}
+          importsExpanded={importsExpanded}
+          onToggleMaterialImports={onToggleMaterialImports}
+          onCleanupMaterialImport={onCleanupMaterialImport}
         />
       )}
       <DocumentWorkspace

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-import type { DesktopProjectState } from "../../../shared/desktop-api.js";
+import type { DesktopProjectState, MaterialImportTask } from "../../../shared/desktop-api.js";
 import type { NavigationId } from "../ui-types.js";
 import { CreativeWorkspace } from "./creative/CreativeWorkspace.js";
 import { documentTabKey, type DocumentTab } from "./creative/DocumentWorkspace.js";
@@ -10,6 +10,10 @@ import { SettingsWorkspace } from "./settings/SettingsWorkspace.js";
 export interface FeatureAreaProps {
   readonly activeNavigation: NavigationId;
   readonly projectState: DesktopProjectState;
+  readonly materialImportTasks: readonly MaterialImportTask[];
+  readonly importsExpanded: boolean;
+  readonly onToggleMaterialImports: () => void;
+  readonly onCleanupMaterialImport: (taskId: string) => Promise<boolean>;
 }
 
 interface DocumentWorkspaceState {
@@ -18,7 +22,14 @@ interface DocumentWorkspaceState {
   readonly activeTabKey: string | null;
 }
 
-export function FeatureArea({ activeNavigation, projectState }: FeatureAreaProps): ReactNode {
+export function FeatureArea({
+  activeNavigation,
+  projectState,
+  materialImportTasks,
+  importsExpanded,
+  onToggleMaterialImports,
+  onCleanupMaterialImport,
+}: FeatureAreaProps): ReactNode {
   // Own the project-bound document tabs while switching visible feature workspaces.
   // 1. Expose no tabs from a previous project, then clear retained state after project changes.
   // 2. Open each manuscript path once and apply its asynchronous result only to that project.
@@ -189,6 +200,10 @@ export function FeatureArea({ activeNavigation, projectState }: FeatureAreaProps
           onOpenMaterial={openMaterial}
           onRenameMaterial={renameMaterial}
           onDeleteMaterial={deleteMaterial}
+          materialImportTasks={materialImportTasks}
+          importsExpanded={importsExpanded}
+          onToggleMaterialImports={onToggleMaterialImports}
+          onCleanupMaterialImport={onCleanupMaterialImport}
           onActivateDocument={activateDocument}
           onCloseDocument={closeDocument}
         />

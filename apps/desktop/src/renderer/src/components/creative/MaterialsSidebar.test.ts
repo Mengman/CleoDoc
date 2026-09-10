@@ -46,6 +46,10 @@ describe("MaterialList", () => {
         onOpenMaterial: () => undefined,
         onRenameMaterial: async () => true,
         onDeleteMaterial: async () => true,
+        materialImportTasks: [],
+        importsExpanded: false,
+        onToggleMaterialImports: () => undefined,
+        onCleanupMaterialImport: async () => true,
       }),
     );
 

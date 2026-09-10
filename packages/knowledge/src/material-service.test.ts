@@ -689,6 +689,54 @@ describe("MaterialService", () => {
       await serviceB.close();
     }
   });
+  it("reports the import stages an interactive importer can display", async () => {
+    // Verify the coarse import stage notifications used by the desktop import history panel.
+    // 1. Collect every stage reported while importing a new Markdown file.
+    // 2. Require synchronization, content extraction, and chunking to be reported in that order.
+    // 3. Require a duplicate-content import to stop before the chunking stage is reported.
+    const directory = await createTemporaryDirectory();
+    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+      path.join(directory, "novel.cleo"),
+    );
+    const inputPath = path.join(directory, "railway.md");
+    await writeFile(
+      inputPath,
+      "# 铁路资料\
+\
+夜间列车使用煤油灯。\
+",
+      "utf8",
+    );
+    const service = await MaterialService.open(project.root, TEST_MATERIAL_OPTIONS);
+    try {
+      const stages: string[] = [];
+      const imported = await service.addFile(inputPath, {
+        title: "铁路资料",
+        onStage: (stage) => stages.push(stage),
+      });
+      expect(imported.created).toBe(true);
+      expect(stages).toEqual(["sync", "extract", "chunk"]);
+
+      const duplicateStages: string[] = [];
+      const duplicatePath = path.join(directory, "railway-copy.md");
+      await writeFile(
+        duplicatePath,
+        "# 铁路资料\
+\
+夜间列车使用煤油灯。\
+",
+        "utf8",
+      );
+      const duplicate = await service.addFile(duplicatePath, {
+        title: "铁路资料副本",
+        onStage: (stage) => duplicateStages.push(stage),
+      });
+      expect(duplicate.created).toBe(false);
+      expect(duplicateStages).toEqual(["sync", "extract"]);
+    } finally {
+      await service.close();
+    }
+  });
 });
 
 async function createTemporaryDirectory(): Promise<string> {

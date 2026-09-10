@@ -20,7 +20,10 @@ import {
   desktopProjectStateSchema,
   type DesktopProjectState,
   type ManuscriptDocumentsChangedEvent,
+  type MaterialImportProgressEvent,
+  type MaterialImportTask,
 } from "../shared/desktop-api.js";
+import { DesktopMaterialImportTracker } from "./desktop-material-import-tracker.js";
 
 export interface DesktopProjectTaskContext {
   readonly projectId: string;
@@ -71,6 +74,7 @@ export class DesktopProjectRuntime {
   private readonly appStateService: AppStateService;
   private activeProject: ActiveProject | undefined;
   private operationTail: Promise<void> = Promise.resolve();
+  readonly materialImports = new DesktopMaterialImportTracker();
   private manuscriptDocumentsChangedListener:
     ((event: ManuscriptDocumentsChangedEvent) => void) | undefined;
 
@@ -232,28 +236,90 @@ export class DesktopProjectRuntime {
   }
 
   async importMaterial(filePath: string): Promise<DesktopMaterialImportTaskResult> {
-    // Import and index one chosen file through the current project's material service.
-    // 1. Persist the validated source and create its document, chunk, and FTS projections.
-    // 2. Generate pending embeddings only for a newly created source after those facts are ready.
-    // 3. Preserve the imported source when a recoverable embedding failure leaves work pending.
+    // Import and index one chosen file while publishing the stages shown by the import history.
+    // 1. Register the history row before any work so the panel shows the import immediately.
+    // 2. Persist the validated source and create its document, chunk, and FTS projections.
+    // 3. Generate pending embeddings only for a newly created source after those facts are ready.
+    // 4. Record the outcome, offering cleanup only for the material this import actually created.
     const active = this.requireActiveProject();
+    const taskId = this.materialImports.begin(
+      active.projectService.project.manifest.id,
+      path.basename(filePath),
+    );
+    let persistedSourceId: string | null = null;
+    let createdMaterial = false;
     const task = this.startTask(async ({ signal }) => {
-      const imported = await active.materials.addFile(filePath);
-      if (!imported.created) return { imported, embeddingFailure: null };
+      const imported = await active.materials.addFile(filePath, {
+        onStage: (stage) => this.materialImports.markStage(taskId, stage),
+      });
+      persistedSourceId = imported.source.id;
+      createdMaterial = imported.created;
+      this.materialImports.markSource(taskId, imported.source.id);
+      if (!imported.created) {
+        this.materialImports.succeed(taskId);
+        return { imported, embeddingFailure: null };
+      }
+      this.materialImports.markStage(taskId, "embed");
       const embedding = await active.materials.embedIndex({ signal, continueOnError: true });
       const failedModel = embedding.models.find((model) => model.errorCode !== null);
-      return {
-        imported,
-        embeddingFailure:
-          failedModel === undefined
-            ? null
-            : {
-                code: failedModel.errorCode ?? "EMBEDDING_GENERATION_FAILED",
-                message: failedModel.errorMessage ?? "无法生成资料 Embedding。",
-              },
-      };
+      const embeddingFailure =
+        failedModel === undefined
+          ? null
+          : {
+              code: failedModel.errorCode ?? "EMBEDDING_GENERATION_FAILED",
+              message: failedModel.errorMessage ?? "无法生成资料 Embedding。",
+            };
+      if (embeddingFailure === null) this.materialImports.succeed(taskId);
+      else
+        this.materialImports.fail(taskId, {
+          code: embeddingFailure.code,
+          message: embeddingFailure.message,
+          sourceId: imported.source.id,
+          requiresCleanup: imported.created,
+        });
+      return { imported, embeddingFailure };
     });
-    return await task.promise;
+    try {
+      return await task.promise;
+    } catch (error) {
+      const failure = asAppError(error);
+      this.materialImports.fail(taskId, {
+        code: failure.code,
+        message: failure.message,
+        sourceId: persistedSourceId,
+        requiresCleanup: createdMaterial,
+      });
+      throw error;
+    }
+  }
+
+  listMaterialImportHistory(): readonly MaterialImportTask[] {
+    return this.materialImports.list();
+  }
+
+  hasRunningMaterialImports(): boolean {
+    return this.materialImports.hasRunning();
+  }
+
+  onMaterialImportProgress(listener: (event: MaterialImportProgressEvent) => void): () => void {
+    // Register the single import history snapshot listener and return its disposer.
+    return this.materialImports.subscribe(listener);
+  }
+
+  async cleanupMaterialImport(taskId: string): Promise<void> {
+    // Remove the material left behind by one failed import through the shared material service.
+    // 1. Ignore rows that never produced a material or whose cleanup was already performed.
+    // 2. Delete the fact files and the database projections that cascade from the material row.
+    // 3. Accept an already removed material so repeated requests stay harmless.
+    const record = this.materialImports.find(taskId);
+    if (record === null || record.sourceId === null || !record.requiresCleanup) return;
+    const active = this.requireActiveProject();
+    try {
+      await active.materials.remove(record.sourceId);
+    } catch (error) {
+      if (asAppError(error).code !== "MATERIAL_NOT_FOUND") throw error;
+    }
+    this.materialImports.markCleaned(taskId);
   }
 
   async renameMaterial(title: string, newTitle: string) {
@@ -315,6 +381,7 @@ export class DesktopProjectRuntime {
     const previous = this.activeProject;
     this.activeProject = next;
     await this.releaseActiveProject(previous);
+    this.materialImports.clear();
     return this.getState();
   }
 
@@ -398,6 +465,7 @@ export class DesktopProjectRuntime {
     // Cancel project tasks, release the database, and optionally forget the project path.
     const active = this.activeProject;
     this.activeProject = undefined;
+    this.materialImports.clear();
 
     await this.releaseActiveProject(active);
     if (clearRememberedProject) await this.appStateService.clearCurrentProject();

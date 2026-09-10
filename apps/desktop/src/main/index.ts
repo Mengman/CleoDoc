@@ -17,6 +17,7 @@ import { DesktopProjectRuntime, toDesktopOperationError } from "./desktop-projec
 import { createDesktopMaterialServiceOptions } from "./desktop-material-service-options.js";
 import { resolveDesktopDefaultConfigPath } from "./desktop-resource-paths.js";
 import { registerDesktopIpc } from "./desktop-ipc.js";
+import { confirmMaterialImportInterruption } from "./desktop-import-guard.js";
 import { desktopChannels, type DesktopTheme } from "../shared/desktop-api.js";
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -183,15 +184,33 @@ async function startDesktop(): Promise<void> {
   });
 
   let projectClosedForExit = false;
+  let quitApproved = false;
   app.on("before-quit", (event) => {
-    // Delay the first quit request until all project-scoped resources are released.
+    // Delay a quit until the project is released and an interrupted import has been approved.
+    // 1. Let the quit that follows resource release proceed without further questions.
+    // 2. Ask the user before a running material import is aborted by the exit.
+    // 3. Release project resources and request the quit again.
     if (projectClosedForExit) return;
     event.preventDefault();
+    if (!quitApproved) {
+      void confirmQuitWithMaterialImports().then((approved) => {
+        if (!approved) return;
+        quitApproved = true;
+        app.quit();
+      });
+      return;
+    }
     void projectRuntime.dispose().finally(() => {
       projectClosedForExit = true;
       app.quit();
     });
   });
+
+  async function confirmQuitWithMaterialImports(): Promise<boolean> {
+    // Confirm the exit without a question once the window no longer exists to answer it.
+    if (mainWindow === null || mainWindow.isDestroyed()) return true;
+    return await confirmMaterialImportInterruption(mainWindow, projectRuntime, "quit");
+  }
 }
 
 void startDesktop().catch((error: unknown) => {

@@ -17,6 +17,9 @@ export const desktopChannels = {
   listMaterials: "desktop:list-materials",
   readMaterial: "desktop:read-material",
   chooseAndImportMaterial: "desktop:choose-and-import-material",
+  getMaterialImportHistory: "desktop:get-material-import-history",
+  cleanupMaterialImport: "desktop:cleanup-material-import",
+  materialImportProgress: "desktop:material-import-progress",
   renameMaterial: "desktop:rename-material",
   deleteMaterial: "desktop:delete-material",
   readManuscriptDocument: "desktop:read-manuscript-document",
@@ -201,6 +204,50 @@ export const materialDeleteResultSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
 ]);
 
+/** Stage name shown by the import history row; carries no counters because the panel shows state only. */
+export const materialImportTaskStageSchema = z.enum(["sync", "extract", "chunk", "embed"]);
+export const materialImportTaskStatusSchema = z.enum(["running", "succeeded", "failed", "cleaned"]);
+
+export const materialImportTaskSchema = z
+  .object({
+    taskId: z.uuid(),
+    fileName: z.string().trim().min(1).max(260),
+    sourceId: z.string().trim().min(1).max(200).nullable(),
+    stage: materialImportTaskStageSchema.nullable(),
+    status: materialImportTaskStatusSchema,
+    requiresCleanup: z.boolean(),
+    error: desktopOperationErrorSchema.nullable(),
+    startedAt: z.iso.datetime(),
+    finishedAt: z.iso.datetime().nullable(),
+  })
+  .strict();
+
+export const materialImportHistoryResultSchema = z.discriminatedUnion("outcome", [
+  z
+    .object({
+      outcome: z.literal("success"),
+      tasks: z.array(materialImportTaskSchema).max(50),
+    })
+    .strict(),
+  z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
+]);
+
+/** Whole-history snapshot so a late-mounted panel or a window reload cannot miss a stage. */
+export const materialImportProgressEventSchema = z
+  .object({
+    kind: z.literal("material-import"),
+    projectId: z.string().trim().min(1).max(200),
+    tasks: z.array(materialImportTaskSchema).max(50),
+  })
+  .strict();
+
+export const cleanupMaterialImportInputSchema = z.object({ taskId: z.uuid() }).strict();
+
+export const cleanupMaterialImportResultSchema = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("success"), taskId: z.uuid() }).strict(),
+  z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
+]);
+
 export const desktopLlmApiSettingsSchema = z
   .object({
     baseUrl: z.url(),
@@ -369,6 +416,13 @@ export type MaterialImportResult = z.infer<typeof materialImportResultSchema>;
 export type RenameDesktopMaterialInput = z.infer<typeof renameDesktopMaterialInputSchema>;
 export type MaterialRenameResult = z.infer<typeof materialRenameResultSchema>;
 export type MaterialDeleteResult = z.infer<typeof materialDeleteResultSchema>;
+export type MaterialImportTaskStage = z.infer<typeof materialImportTaskStageSchema>;
+export type MaterialImportTaskStatus = z.infer<typeof materialImportTaskStatusSchema>;
+export type MaterialImportTask = z.infer<typeof materialImportTaskSchema>;
+export type MaterialImportHistoryResult = z.infer<typeof materialImportHistoryResultSchema>;
+export type MaterialImportProgressEvent = z.infer<typeof materialImportProgressEventSchema>;
+export type CleanupMaterialImportInput = z.infer<typeof cleanupMaterialImportInputSchema>;
+export type CleanupMaterialImportResult = z.infer<typeof cleanupMaterialImportResultSchema>;
 export type ShowWindowMenuInput = z.infer<typeof showWindowMenuInputSchema>;
 export type WindowMenuId = z.infer<typeof windowMenuIdSchema>;
 export type DesktopLlmApiSettings = z.infer<typeof desktopLlmApiSettingsSchema>;
@@ -416,6 +470,13 @@ export interface CleoDocDesktopApi {
   readonly chooseAndImportMaterial: () => Promise<MaterialImportResult>;
   readonly renameMaterial: (input: RenameDesktopMaterialInput) => Promise<MaterialRenameResult>;
   readonly deleteMaterial: (title: string) => Promise<MaterialDeleteResult>;
+  readonly getMaterialImportHistory: () => Promise<MaterialImportHistoryResult>;
+  readonly cleanupMaterialImport: (
+    input: CleanupMaterialImportInput,
+  ) => Promise<CleanupMaterialImportResult>;
+  readonly onMaterialImportProgress: (
+    listener: (event: MaterialImportProgressEvent) => void,
+  ) => () => void;
   readonly getLlmApiSettings: () => Promise<DesktopLlmApiSettings>;
   readonly saveLlmApiSettings: (
     input: SaveDesktopLlmApiSettingsInput,

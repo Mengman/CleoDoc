@@ -13,6 +13,10 @@ import {
   manuscriptDocumentsChangedEventSchema,
   materialListResultSchema,
   materialImportResultSchema,
+  materialImportHistoryResultSchema,
+  materialImportProgressEventSchema,
+  cleanupMaterialImportInputSchema,
+  cleanupMaterialImportResultSchema,
   materialDeleteResultSchema,
   materialRenameResultSchema,
   materialReadResultSchema,
@@ -42,6 +46,7 @@ import {
 } from "../shared/desktop-api.js";
 import { toDesktopOperationError } from "./desktop-project-runtime.js";
 import type { DesktopProjectRuntime } from "./desktop-project-runtime.js";
+import { confirmMaterialImportInterruption } from "./desktop-import-guard.js";
 import type { DesktopLlmSettingsService } from "./desktop-llm-settings.js";
 import type { DesktopChatService } from "./desktop-chat-service.js";
 import { createWindowMenuTemplate } from "./window-menu-template.js";
@@ -102,6 +107,12 @@ export async function chooseAndOpenProject(
     });
   }
 
+  if (!(await confirmMaterialImportInterruption(window, runtime, "switch"))) {
+    return desktopProjectOperationResultSchema.parse({
+      outcome: "cancelled",
+      state: runtime.getState(),
+    });
+  }
   try {
     const state = await runtime.open(selection.filePaths[0]);
     sendProjectState(window, state);
@@ -138,6 +149,12 @@ export async function chooseAndCreateProject(
     });
   }
 
+  if (!(await confirmMaterialImportInterruption(window, runtime, "switch"))) {
+    return desktopProjectOperationResultSchema.parse({
+      outcome: "cancelled",
+      state: runtime.getState(),
+    });
+  }
   try {
     const state = await runtime.create(selection.filePaths[0]);
     sendProjectState(window, state);
@@ -157,7 +174,7 @@ async function chooseAndImportMaterial(window: BrowserWindow, runtime: DesktopPr
   // Select one supported material file and import it into the current project.
   // 1. Let the operating system return one TXT or Markdown file, or preserve state on cancel.
   // 2. Import only through the current project runtime and return its renderer-safe result.
-  // 3. Present failures in a native dialog so the existing material list remains visible.
+  // 3. Leave every failure to the import history row so one action has one report.
   const recentDirectory = await runtime.getRecentDirectory();
   const selection = await dialog.showOpenDialog(window, {
     title: "导入创作资料",
@@ -173,14 +190,6 @@ async function chooseAndImportMaterial(window: BrowserWindow, runtime: DesktopPr
     const materialPath = selection.filePaths[0];
     const result = await runtime.importMaterial(materialPath);
     await runtime.setRecentDirectory(path.dirname(materialPath));
-    if (result.embeddingFailure !== null) {
-      await dialog.showMessageBox(window, {
-        type: "warning",
-        title: "资料已导入，但 Embedding 未完成",
-        message: "资料已保存，但暂时无法生成 Embedding。",
-        detail: result.embeddingFailure.message,
-      });
-    }
     return materialImportResultSchema.parse({
       outcome: "success",
       material: {
@@ -190,15 +199,10 @@ async function chooseAndImportMaterial(window: BrowserWindow, runtime: DesktopPr
       },
     });
   } catch (error) {
-    const safeError = toDesktopOperationError(error);
-    await dialog.showMessageBox(window, {
-      type: "error",
-      title: "无法导入资料",
-      message: safeError.message,
-    });
+    // Report the failed import only through the tracked history row and the result contract.
     return materialImportResultSchema.parse({
       outcome: "error",
-      error: safeError,
+      error: toDesktopOperationError(error),
     });
   }
 }
@@ -209,6 +213,10 @@ async function openRecentProject(
   projectRoot: string,
 ): Promise<void> {
   // Open one remembered project, then remove it and report the error when it is no longer usable.
+  // 1. Keep the current project while a running import is not approved for interruption.
+  // 2. Open the remembered project and publish its new renderer-safe state.
+  // 3. Forget an unusable entry and report the failure without replacing the workspace.
+  if (!(await confirmMaterialImportInterruption(window, runtime, "switch"))) return;
   try {
     const state = await runtime.open(projectRoot);
     sendProjectState(window, state);
@@ -242,6 +250,15 @@ export function registerDesktopIpc(
     window.webContents.send(
       desktopChannels.manuscriptDocumentsChanged,
       manuscriptDocumentsChangedEventSchema.parse(event),
+    );
+  });
+
+  runtime.onMaterialImportProgress((event) => {
+    const window = resolveMainWindow();
+    if (window === null || window.isDestroyed()) return;
+    window.webContents.send(
+      desktopChannels.materialImportProgress,
+      materialImportProgressEventSchema.parse(event),
     );
   });
 
@@ -300,6 +317,12 @@ export function registerDesktopIpc(
   ipcMain.handle(desktopChannels.closeProject, async (event) => {
     // Close the active project and return its final state through the public result contract.
     const window = requireMainWindow(event, resolveMainWindow);
+    if (!(await confirmMaterialImportInterruption(window, runtime, "switch"))) {
+      return desktopProjectOperationResultSchema.parse({
+        outcome: "cancelled",
+        state: runtime.getState(),
+      });
+    }
     try {
       const state = await runtime.close();
       sendProjectState(window, state);
@@ -308,6 +331,33 @@ export function registerDesktopIpc(
       return desktopProjectOperationResultSchema.parse({
         outcome: "error",
         state: runtime.getState(),
+        error: toDesktopOperationError(error),
+      });
+    }
+  });
+
+  ipcMain.handle(desktopChannels.getMaterialImportHistory, async (event) => {
+    // Return the tracked import history of the active project for a late-mounted panel.
+    requireMainWindow(event, resolveMainWindow);
+    return materialImportHistoryResultSchema.parse({
+      outcome: "success",
+      tasks: runtime.listMaterialImportHistory(),
+    });
+  });
+
+  ipcMain.handle(desktopChannels.cleanupMaterialImport, async (event, rawInput: unknown) => {
+    // Remove the material that one failed import left behind through the project runtime.
+    requireMainWindow(event, resolveMainWindow);
+    const input = cleanupMaterialImportInputSchema.parse(rawInput);
+    try {
+      await runtime.cleanupMaterialImport(input.taskId);
+      return cleanupMaterialImportResultSchema.parse({
+        outcome: "success",
+        taskId: input.taskId,
+      });
+    } catch (error) {
+      return cleanupMaterialImportResultSchema.parse({
+        outcome: "error",
         error: toDesktopOperationError(error),
       });
     }

@@ -19,6 +19,10 @@ import {
   materialDeleteResultSchema,
   materialRenameResultSchema,
   materialReadResultSchema,
+  materialImportHistoryResultSchema,
+  materialImportProgressEventSchema,
+  cleanupMaterialImportInputSchema,
+  cleanupMaterialImportResultSchema,
   renameDesktopMaterialInputSchema,
   resolveDesktopToolApprovalInputSchema,
   saveDesktopLlmApiSettingsInputSchema,
@@ -432,5 +436,103 @@ describe("resolveDesktopToolApprovalInputSchema", () => {
         choice: "allow_forever",
       }),
     ).toThrow();
+  });
+});
+
+describe("material import progress contracts", () => {
+  const finishedRow = {
+    taskId: "6e564f20-70ec-4a3d-b820-54299948635d",
+    fileName: "民国铁路资料.md",
+    sourceId: null,
+    stage: null,
+    status: "succeeded",
+    requiresCleanup: false,
+    error: null,
+    startedAt: "2026-03-08T09:12:31.000Z",
+    finishedAt: "2026-03-08T09:12:36.000Z",
+  };
+  const snapshot = {
+    kind: "material-import",
+    projectId: "9e564f20-70ec-4a3d-b820-54299948635d",
+    tasks: [finishedRow],
+  };
+
+  it("accepts one whole-history snapshot for a late-mounted panel", () => {
+    // Verify a snapshot alone can rebuild the visible import history after a stage was already sent.
+    const parsed = materialImportProgressEventSchema.parse(snapshot);
+    expect(parsed.kind).toBe("material-import");
+    expect(parsed.tasks[0]?.status).toBe("succeeded");
+    expect(
+      materialImportHistoryResultSchema.parse({ outcome: "success", tasks: [finishedRow] }),
+    ).toMatchObject({ outcome: "success" });
+    expect(
+      cleanupMaterialImportResultSchema.parse({
+        outcome: "success",
+        taskId: "6e564f20-70ec-4a3d-b820-54299948635d",
+      }),
+    ).toMatchObject({ outcome: "success", taskId: "6e564f20-70ec-4a3d-b820-54299948635d" });
+  });
+
+  it("reports a failed import with a safe reason and an optional cleanup offer", () => {
+    // Verify the cleanup offer is only describable together with a stored material and a safe error.
+    const parsed = materialImportProgressEventSchema.parse({
+      ...snapshot,
+      tasks: [
+        {
+          ...finishedRow,
+          stage: "embed",
+          status: "failed",
+          sourceId: "5e564f20-70ec-4a3d-b820-54299948635d",
+          requiresCleanup: true,
+          error: {
+            code: "EMBEDDING_MODEL_NOT_FOUND",
+            message: "Embedding 模型不可用。",
+          },
+          finishedAt: null,
+        },
+      ],
+    });
+    expect(parsed.tasks[0]).toMatchObject({
+      status: "failed",
+      requiresCleanup: true,
+      sourceId: "5e564f20-70ec-4a3d-b820-54299948635d",
+    });
+    expect(() =>
+      materialImportProgressEventSchema.parse({
+        ...snapshot,
+        tasks: [
+          {
+            ...finishedRow,
+            status: "failed",
+            requiresCleanup: true,
+            error: { code: "E", message: "失败", stack: "at secret" },
+          },
+        ],
+      }),
+    ).toThrow();
+  });
+
+  it("rejects invented stages, states, and unexpected IPC fields", () => {
+    // Verify a compromised sender cannot widen the import contract toward arbitrary desktop state.
+    expect(() =>
+      materialImportProgressEventSchema.parse({
+        ...snapshot,
+        tasks: [{ ...finishedRow, stage: "vectorize" }],
+      }),
+    ).toThrow();
+    expect(() =>
+      materialImportProgressEventSchema.parse({
+        ...snapshot,
+        tasks: [{ ...finishedRow, status: "paused" }],
+      }),
+    ).toThrow();
+    expect(() =>
+      materialImportProgressEventSchema.parse({
+        ...snapshot,
+        tasks: [{ ...finishedRow, projectRoot: "D:/private-project" }],
+      }),
+    ).toThrow();
+    expect(() => materialImportProgressEventSchema.parse({ ...snapshot, kind: "chat" })).toThrow();
+    expect(() => cleanupMaterialImportInputSchema.parse({ taskId: "not-a-uuid" })).toThrow();
   });
 });

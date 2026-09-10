@@ -44,6 +44,7 @@ import {
 import type {
   AddFileMaterialOptions,
   AddTextMaterialOptions,
+  MaterialImportStage,
   MaterialEmbeddingIndexOptions,
   MaterialEmbeddingIndexResult,
   MaterialIndexDiagnostic,
@@ -146,7 +147,14 @@ export class MaterialService {
     filePath: string,
     options: AddFileMaterialOptions = {},
   ): Promise<MaterialImportResult> {
+    // Import one chosen file and report the coarse stages an interactive importer can display.
+    // 1. Synchronize the portable material projection before duplicate title and hash checks.
+    // 2. Read and decode the file while the content extraction stage is current.
+    // 3. Hand the decoded text to shared content intake, which reports the chunking stage.
     const absoluteInputPath = path.resolve(filePath);
+    options.onStage?.("sync");
+    await this.synchronizeProjection();
+    options.onStage?.("extract");
     const fileInfo = await lstat(absoluteInputPath).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") {
         throw new AppError("VALIDATION_ERROR", "要导入的资料文件不存在。");
@@ -163,26 +171,34 @@ export class MaterialService {
       this.maxImportBytes,
     );
     const originalFileName = path.basename(absoluteInputPath).trim();
-    return await this.addContent(decoded.content, {
-      origin: "file",
-      format,
-      inputEncoding: decoded.inputEncoding,
-      title: options.title ?? path.basename(originalFileName, path.extname(originalFileName)),
-      originalFileName,
-    });
+    return await this.addContent(
+      decoded.content,
+      {
+        origin: "file",
+        format,
+        inputEncoding: decoded.inputEncoding,
+        title: options.title ?? path.basename(originalFileName, path.extname(originalFileName)),
+        originalFileName,
+      },
+      { projectionSynchronized: true, onStage: options.onStage },
+    );
   }
 
   async addText(
     content: string,
     options: AddTextMaterialOptions = {},
   ): Promise<MaterialImportResult> {
-    return await this.addContent(content, {
-      origin: "paste",
-      format: options.format ?? "text",
-      inputEncoding: "utf-8",
-      title: options.title ?? defaultPastedTitle(),
-      originalFileName: null,
-    });
+    return await this.addContent(
+      content,
+      {
+        origin: "paste",
+        format: options.format ?? "text",
+        inputEncoding: "utf-8",
+        title: options.title ?? defaultPastedTitle(),
+        originalFileName: null,
+      },
+      { projectionSynchronized: false, onStage: options.onStage },
+    );
   }
 
   async list(): Promise<KnowledgeSource[]> {
@@ -351,9 +367,18 @@ export class MaterialService {
       title: string;
       originalFileName: string | null;
     },
+    options: { projectionSynchronized: boolean; onStage?: (stage: MaterialImportStage) => void },
   ): Promise<MaterialImportResult> {
+    // Persist one new material and refresh its rebuildable projections from the decoded text.
+    // 1. Synchronize the projection unless the caller has just done it for this import.
+    // 2. Reject duplicate titles and return the existing material for duplicate content.
+    // 3. Parse, detect languages, and split the text into chunks.
+    // 4. Write fact sources and derived projections, rolling every written file back on failure.
     assertMaterialContent(content, this.maxImportBytes);
-    await this.synchronizeProjection();
+    if (!options.projectionSynchronized) {
+      options.onStage?.("sync");
+      await this.synchronizeProjection();
+    }
     const title = normalizeTitle(input.title);
     const duplicateTitle = this.repository.findByTitle(title);
     if (duplicateTitle !== null) {
@@ -383,6 +408,7 @@ export class MaterialService {
 
     const parsedDocument = parseDocument({ format: input.format, content });
     const languages = detectDocumentLanguages(parsedDocument.cdm, this.languageDetection);
+    options.onStage?.("chunk");
     const chunkedDocument = await this.indexer.chunk(languages[0]!, parsedDocument, content);
     const now = new Date().toISOString();
     const source = parseKnowledgeSource({

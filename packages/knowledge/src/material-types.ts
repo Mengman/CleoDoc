@@ -16,12 +16,17 @@ interface MaterialMetadataOptions {
   title?: string;
 }
 
+/** Reported import stage; carries no counts because importers only show the current stage name. */
+export type MaterialImportStage = "sync" | "extract" | "chunk";
+
 export interface AddFileMaterialOptions extends MaterialMetadataOptions {
   encoding?: MaterialInputEncoding;
+  readonly onStage?: (stage: MaterialImportStage) => void;
 }
 
 export interface AddTextMaterialOptions extends MaterialMetadataOptions {
   format?: "text" | "markdown";
+  readonly onStage?: (stage: MaterialImportStage) => void;
 }
 
 export interface DisposableChunkTokenizer extends ChunkTokenizer {

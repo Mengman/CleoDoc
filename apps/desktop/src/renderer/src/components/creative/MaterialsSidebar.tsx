@@ -9,20 +9,30 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { DesktopProjectState } from "../../../../shared/desktop-api.js";
 import { Button } from "../ui/button.js";
 import { Input } from "../ui/input.js";
+import type { MaterialImportTask } from "../../../../shared/desktop-api.js";
 import { LibrarySidebar } from "./LibrarySidebar.js";
+import { MaterialImportHistory } from "./MaterialImportHistory.js";
 
 export function MaterialsSidebar({
   projectState,
   activeMaterialTitle,
+  materialImportTasks,
+  importsExpanded,
   onOpenMaterial,
   onRenameMaterial,
   onDeleteMaterial,
+  onToggleMaterialImports,
+  onCleanupMaterialImport,
 }: {
   readonly projectState: DesktopProjectState;
   readonly activeMaterialTitle: string | null;
+  readonly materialImportTasks: readonly MaterialImportTask[];
+  readonly importsExpanded: boolean;
   readonly onOpenMaterial: (title: string) => void;
   readonly onRenameMaterial: (title: string, newTitle: string) => Promise<boolean>;
   readonly onDeleteMaterial: (title: string) => Promise<boolean>;
+  readonly onToggleMaterialImports: () => void;
+  readonly onCleanupMaterialImport: (taskId: string) => Promise<boolean>;
 }): ReactNode {
   // Load and display the imported materials owned by the active project.
   // 1. Clear the previous list whenever the active project changes or closes.
@@ -122,6 +132,18 @@ export function MaterialsSidebar({
       itemCount={materials.length}
       emptyIcon={<ArchiveIcon />}
       content={content}
+      footer={
+        <MaterialImportHistory
+          tasks={materialImportTasks}
+          expanded={importsExpanded}
+          onToggle={onToggleMaterialImports}
+          onCleanup={async (taskId) => {
+            const cleaned = await onCleanupMaterialImport(taskId);
+            if (cleaned) setReloadVersion((version) => version + 1);
+            return cleaned;
+          }}
+        />
+      }
       action={
         projectId === null ? undefined : (
           <Button
@@ -131,7 +153,7 @@ export function MaterialsSidebar({
             onClick={() => void importMaterial()}
           >
             <UploadIcon />
-            {importing ? "正在导入…" : "导入资料"}
+            导入资料
           </Button>
         )
       }

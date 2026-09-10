@@ -19,6 +19,10 @@ import {
   manuscriptDocumentsChangedEventSchema,
   materialListResultSchema,
   materialImportResultSchema,
+  materialImportHistoryResultSchema,
+  materialImportProgressEventSchema,
+  cleanupMaterialImportInputSchema,
+  cleanupMaterialImportResultSchema,
   materialDeleteResultSchema,
   materialRenameResultSchema,
   materialReadResultSchema,
@@ -129,6 +133,25 @@ const desktopApi: CleoDocDesktopApi = {
     materialDeleteResultSchema.parse(
       await ipcRenderer.invoke(desktopChannels.deleteMaterial, materialTitleSchema.parse(title)),
     ),
+  getMaterialImportHistory: async () =>
+    materialImportHistoryResultSchema.parse(
+      await ipcRenderer.invoke(desktopChannels.getMaterialImportHistory),
+    ),
+  cleanupMaterialImport: async (input) =>
+    cleanupMaterialImportResultSchema.parse(
+      await ipcRenderer.invoke(
+        desktopChannels.cleanupMaterialImport,
+        cleanupMaterialImportInputSchema.parse(input),
+      ),
+    ),
+  onMaterialImportProgress: (listener) => {
+    // Validate whole-history import snapshots and return a disposer for the wrapped IPC listener.
+    const handleEvent = (_event: Electron.IpcRendererEvent, rawEvent: unknown): void => {
+      listener(materialImportProgressEventSchema.parse(rawEvent));
+    };
+    ipcRenderer.on(desktopChannels.materialImportProgress, handleEvent);
+    return () => ipcRenderer.removeListener(desktopChannels.materialImportProgress, handleEvent);
+  },
   getLlmApiSettings: async () =>
     desktopLlmApiSettingsSchema.parse(await ipcRenderer.invoke(desktopChannels.getLlmApiSettings)),
   saveLlmApiSettings: async (input) =>
