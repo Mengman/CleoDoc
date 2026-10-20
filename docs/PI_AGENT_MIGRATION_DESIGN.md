@@ -51,7 +51,7 @@ flowchart TB
 | material | 保留资料身份、元数据与内容规则；完整导入/删除/索引用例移至 project，工具定义移至 agent-tools。 |
 | document-ingestion / cdm | 保留解析、切片和协议；接收数据及注入 Tokenizer，不访问 SQLite、项目目录或 SDK。 |
 | rag | 保留融合、去重、预算和本地 Embedding；算法与 GGUF/Worker 适配按职责隔离。 |
-| database | 保留资料索引、必要业务审计及存储适配；移除旧消息、Session、压缩事实表和 Repository。 |
+| database | 只保留可重建的资料索引、数据库归属信息及存储适配；删除旧消息、Session、压缩、模型调用审计表和相关 Repository。 |
 | config / contracts | 保留配置、跨模块 DTO、Schema、错误；删除仅服务旧 Loop 的类型，不向 Renderer 暴露 SDK 对象。 |
 | model-providers / apps/cli | 新 Desktop 闭环通过后删除，必要配置与错误语义移至对应拥有者。 |
 
@@ -98,7 +98,7 @@ flowchart LR
 | 接入点 | 要求 |
 | --- | --- |
 | createAgentSession / bindExtensions | 显式设置工作目录、会话目录、模型、工具和扩展；必需资源加载失败则宿主创建失败。 |
-| ResourceLoader | 只装配明确选择的主笔资源与受信扩展；关闭任意项目/全局脚本、skills、编程指令和包的自动发现。 |
+| ResourceLoader | 显式选择安装默认 system.md 或用户自定义系统文件，再装配当前项目 INSTRUCTIONS.md 和受信扩展；关闭任意项目/全局脚本、skills、编程指令和包的自动发现。 |
 | ModelRuntime / pi-ai | 替换自有模型协议；保留明确模型选择，模型缺失/不可用时报错，不静默 fallback。 |
 | config / 系统凭据 | 仍是唯一设置与密钥来源；不生成第二份 pi 明文 auth/config，不回传密钥给 Renderer。 |
 | 运行限制 | 明确轮数、时间、预算、重试与取消；缺少能力时通过原生事件/扩展限制，不另写 Loop。 |
@@ -120,7 +120,7 @@ flowchart LR
 
 | 信息 | 使用方式 |
 | --- | --- |
-| 身份 | SessionHeader.id，贯穿业务、IPC 和审计。 |
+| 身份 | SessionHeader.id，贯穿业务与 IPC。 |
 | 标题 | pi session_info / setSessionName，不另存标题。 |
 | 列表与统计 | 原生 SessionInfo/条目投影，可缓存重建。 |
 | 项目归属 | 当前项目 sessions 目录＋原生 custom 条目中的 projectId；cwd 仅是运行目录，不代替归属检查。 |
@@ -133,23 +133,27 @@ UI 完整消息历史与模型工作上下文分别投影：不能用压缩后�
 
 ### 5.1 新项目存储
 
+M2 的格式版本、字段、表结构、Session 校验、指令文件及独占写入方案见[数据库与项目存储设计](./DATABASE_DESIGN.md)。该方案已于 2026-10-21 通过用户审核，尚未实现；当前代码仍为 M1/v12。
+
 ```text
 <project>/
   <作品与资料目录>/                 保留当前 Markdown/TXT 事实源
   .cleo/
     <项目清单>                     新格式标识与项目身份
     sessions/*.jsonl               pi 管理的会话、标题、归属条目
-    instructions/                  项目指令 revision 与当前引用
-    project.sqlite                 资料投影及必要审计
+    INSTRUCTIONS.md                当前项目指令，UTF-8 纯文本
+    project.sqlite                 可重建的资料投影
 ```
 
 | 数据 | 归属与恢复 |
 | --- | --- |
 | 作品、资料、可移植元数据 | 项目文件，安全提交；派生索引可重建。 |
 | 会话历史 | pi JSONL，不保留可写 SQL 消息镜像。 |
-| 项目指令 | 计划使用 revision 文件，先保存新版本再更新当前引用。 |
+| 项目指令 | 每个项目只保留 `.cleo/INSTRUCTIONS.md` 当前纯文本，原子替换，不保存历史、Revision 或版本指针。 |
+| 默认系统指令 | 安装自带公共资源 system.md，默认不暴露给用户；开发时为 `resources/system.md`，安装后为 `process.resourcesPath/system.md`。 |
+| 用户自定义系统指令 | 用户软件配置选择独立文本文件，完整替代默认 system.md；不改写默认文件，不复制到项目。选定文件加载失败时报错，清除选择才恢复默认。 |
 | Chunk、FTS、向量 | SQLite 投影，绑定内容和算法版本。 |
-| ModelCall 审计 | 保留必要独立业务记录；按 SDK 实际可观测字段适配，不复制整份会话日志。 |
+| 模型身份与用量 | 按 pi 原生记录读取，不保留 ModelCall 审计表或额外持久采集链路。 |
 | 任务进度、现有导入历史 | 按现有运行期语义保留；不新增持久任务中心或把导入历史误列为永久数据库事实。 |
 | 设置、主题、凭据 | config 与系统安全存储，不放进项目会话。 |
 
@@ -299,7 +303,7 @@ M1 可先整理不依赖 SDK 的边界；M2 之后推进 M3/M4，二者通过后
 | 通用事件总线、命令总线、持久任务/工作流引擎 | 显式业务调用、有限状态和项目内事件订阅。 |
 | 每个函数一个接口、提前拆多个 RAG/文件包、全套插件 ABI | 只在真实外部依赖处加接口，按实际规模组织目录。 |
 
-仍需落实的输入只有：M0 精确 SDK 制品及 Node/Electron 要求；M2 格式字段、表结构、审计字段与存储恢复验证；M3 内置文件工具接入能否满足业务规则；M4 压缩触发设置；M6 搜索服务与配置；实际 UI 和发布范围。这些在对应阶段验收前确定，不提前搭建假实现。
+仍需落实的输入只有：M0 精确 SDK 制品及 Node/Electron 要求；M2 格式字段、表结构与存储恢复验证；M3 内置文件工具接入能否满足业务规则；M4 压缩触发设置；M6 搜索服务与配置；实际 UI 和发布范围。这些在对应阶段验收前确定，不提前搭建假实现。
 
 ## 10. 调研依据与验证边界
 

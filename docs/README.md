@@ -1,6 +1,6 @@
 # CleoDoc 文档索引
 
-本目录记录 CleoDoc 的产品、当前实现和专题设计。v0.1 CLI 与 v0.2 Desktop 已完成，v0.3 已完成 UI 框架、页面迁移和资料导入进度/历史。原后续开发计划已暂停；pi 六边形目标架构已通过审核，M0 已提交，M1 项目业务分层已实现、待用户检查，生产 Agent 尚未切换。
+本目录记录 CleoDoc 的产品、当前实现和专题设计。v0.1 CLI 与 v0.2 Desktop 已完成，v0.3 已完成 UI 框架、页面迁移和资料导入进度/历史。原后续开发计划已暂停；pi 六边形目标架构已通过审核，M0、M1 已提交，M2 数据库与项目存储设计已通过审核、尚未实现，生产 Agent 尚未切换。
 
 ## 阅读顺序
 
@@ -17,7 +17,7 @@
 | [PRD](./PRD.md) | 产品行为、用户价值、版本范围和验收口径 | 代码结构、表字段和实施日志 |
 | [技术架构](./TECHNICAL_ARCHITECTURE.md) | 当前源码对应的运行/模块图、调用流程、数据所有权及与旧描述的差异 | pi 最终实施方案、逐项进度、完整字段字典 |
 | [开发计划](./DEVELOPMENT_PLAN.md) | 当前迁移调研优先级、原计划暂停范围、已有状态与发布门 | 重复领域设计 |
-| [数据库设计](./DATABASE_DESIGN.md) | 当前 Schema v12、表字段、索引、事务和受支持升级 | RAG 算法与产品流程 |
+| [数据库与项目存储设计](./DATABASE_DESIGN.md) | M2 已通过审核的表结构、文件事实源、Session/指令存储、项目锁与恢复；明确当前 v12 尚未替换 | RAG 排序算法、实际 SDK/数据库实现和 UI 设计 |
 | [会话压缩设计](./SESSION_COMPACTION_DESIGN.md) | Session 预算、压缩、切换、恢复和历史回查 | 通用 Tool 规范 |
 | [Tool Call 设计](./TOOL_CALL_DESIGN.md) | Tool 契约、Catalog、Runtime、审批及所有现有 Tool | 文档编辑模型和 RAG 排序算法 |
 | [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md) | 统一的迁移范围、目标架构、SDK/Session、工具授权和阶段验收 | 当前实现与执行状态；状态由开发计划维护 |
@@ -38,7 +38,7 @@
 - 本地知识：TXT/Markdown 解析、Tokenizer 切片、FTS5、GGUF Embedding、sqlite-vec 精确向量检索和混合 RAG 已完成。
 - Agent：当前仍为自研 Tool Loop、Conversation Runtime 和 SQLite 会话；Core 具备压缩与 RAG Tool，CLI 已接入。Desktop 当前没有注入 MaterialService，也未接入压缩/上下文 UI，具体差异见技术架构。
 - 发布：CLI 跨平台打包与闭环、v0.2 Windows 安装验证按开发计划已有记录；v0.3 发布门未因文档调研而视为完成。
-- 迁移方向：使用 pi-coding-agent SDK 接管 Agent、Session、压缩与模型接入，会话事实源迁往 JSONL；数据库直接重构、抛弃遗留数据库数据并删除历史升级链路，不提供旧项目兼容。M0 已提交；M1 已集中项目、文档、资料和检索用例并抽出 filesystem，待用户检查。生产 Agent 与存储尚未切换，入口见开发计划。
+- 迁移方向：使用 pi-coding-agent SDK 接管 Agent、Session、压缩与模型接入，会话事实源迁往 JSONL；数据库直接重构、抛弃遗留数据库数据并删除历史升级链路，不提供旧项目兼容。M0 已提交；M1 已集中项目、文档、资料和检索用例并抽出 filesystem，提交为 `c963398`；M2 存储设计已通过审核，尚未实施。生产 Agent 与存储尚未切换，入口见开发计划。
 - 目标会话模型：统一使用 pi Session，不保留独立 Conversation 或压缩分段 Session；标题、身份与列表复用 pi，项目归属以项目目录和原生 custom 元数据核验。
 - 目标产品：后续废弃 CLI，新架构与新功能仅面向 Desktop；现状文档中的 CLI 为已有实现记录，不构成新功能兼容要求。
 

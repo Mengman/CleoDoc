@@ -1,6 +1,8 @@
 # CleoDoc 本地 RAG 与索引设计
 
 > v0.1 基线：Chunk、FTS、GGUF Embedding、sqlite-vec 精确向量、混合检索与 RAG Tool v2
+>
+> 本文 SQL 仍描述当前 Schema v12。M2 的资料表、归属和恢复调整见[数据库与项目存储设计](./DATABASE_DESIGN.md)，方案已通过用户审核，尚未实现。
 
 本文定义 CleoDoc 如何使用已经生成的纯文本 Chunk 建立本地全文、向量和混合检索，并把 LLM 使用的证据回溯到原始资料。重点回答三个问题：
 
