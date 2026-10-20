@@ -49,7 +49,7 @@ export const HISTORY_ERRORS = [
   },
 ] as const satisfies readonly ToolErrorDefinition[];
 
-export const KNOWLEDGE_ERRORS = [
+export const MATERIAL_ERRORS = [
   {
     code: "MATERIAL_NOT_FOUND",
     description: "当前项目中找不到指定资料。",
@@ -61,9 +61,9 @@ export const KNOWLEDGE_ERRORS = [
     recovery: "等待索引完成，或要求用户重建索引。",
   },
   {
-    code: "KNOWLEDGE_CHUNK_NOT_FOUND",
+    code: "MATERIAL_CHUNK_NOT_FOUND",
     description: "当前项目中找不到指定资料片段。",
-    recovery: "重新调用 search_knowledge 获取当前 Chunk ID。",
+    recovery: "重新调用 search_materials 获取当前 Chunk ID。",
   },
   {
     code: "CHUNK_SOURCE_MISMATCH",

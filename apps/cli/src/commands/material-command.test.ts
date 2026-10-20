@@ -2,12 +2,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { openTestMaterialService, TEST_PROJECT_OPTIONS } from "../../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { MaterialService } from "../../../../packages/knowledge/src/index.js";
 import { ProjectService } from "../../../../packages/project/src/index.js";
-import { TEST_DATABASE_OPTIONS, TEST_MATERIAL_OPTIONS } from "../../../../test/runtime-options.js";
+import { TEST_MATERIAL_OPTIONS } from "../../../../test/runtime-options.js";
 import { parseArguments } from "../arguments.js";
 import type { CliCommandContext } from "./command-context.js";
 import { executeMaterialCommand } from "./material-command.js";
@@ -26,12 +26,12 @@ describe("material CLI title addressing", () => {
   it("uses titles for display, lookup, rename and removal without printing source IDs", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "cleodoc-material-command-test-"));
     temporaryDirectories.push(directory);
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const inputPath = path.join(directory, "railway-notes.md");
     await writeFile(inputPath, "# Railway\n\nThe night train uses an oil lamp.\n", "utf8");
-    const materials = await MaterialService.open(project.root, TEST_MATERIAL_OPTIONS);
+    const materials = await openTestMaterialService(project.root, TEST_MATERIAL_OPTIONS);
     const output = createOutput();
     const context = {
       input: Readable.from([]),

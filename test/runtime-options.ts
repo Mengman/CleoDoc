@@ -1,9 +1,35 @@
+import { ProjectDatabase } from "../packages/database/src/index.js";
+import { createMaterialCapabilities } from "../packages/material/src/material-capabilities.js";
 import type {
   MaterialEmbeddingModel,
   MaterialEmbeddingTaskOptions,
-} from "../packages/knowledge/src/material-types.js";
+  MaterialServiceOptions,
+} from "../packages/material/src/material-types.js";
+import { MaterialService, ProjectService } from "../packages/project/src/index.js";
 
 export const TEST_DATABASE_OPTIONS = { busyTimeoutMs: 5_000 } as const;
+export const TEST_OPEN_DATABASE = (root: string) =>
+  ProjectDatabase.open(root, TEST_DATABASE_OPTIONS);
+
+export async function openTestMaterialService(
+  root: string,
+  options: MaterialServiceOptions,
+): Promise<MaterialService> {
+  // Assemble existing integration fixtures with explicit database ownership.
+  const project = await ProjectService.readProject(root);
+  const database = await TEST_OPEN_DATABASE(project.root);
+  const capabilities = createMaterialCapabilities(project, database, options);
+  return MaterialService.open(project, options, {
+    ...capabilities,
+    async close() {
+      try {
+        await capabilities.close();
+      } finally {
+        await database.close();
+      }
+    },
+  });
+}
 
 export const TEST_CONTEXT_POLICY = {
   contextWindowTokens: 1_000_000,
@@ -41,6 +67,10 @@ export const TEST_CHAT_OPTIONS = {
 export function createTestMaterialOptions(
   options: { maxInputTokens?: number; modelRevision?: string } = {},
 ) {
+  // Build deterministic local embedding fixtures.
+  // 1. Apply the requested model revision and input budget.
+  // 2. Provide character-based tokenization and fixed vectors with progress callbacks.
+  // 3. Return the material policy used by integration tests.
   const maxInputTokens = options.maxInputTokens ?? 800;
   const modelRevision = options.modelRevision ?? "test-v1";
   const embeddingModel = (language: "zh" | "en"): MaterialEmbeddingModel => ({
@@ -49,6 +79,7 @@ export function createTestMaterialOptions(
     modelRevision,
     maxInputTokens,
     async openTokenizer() {
+      // Count characters without loading an external model.
       return {
         modelId: `test-${language}-tokenizer`,
         modelRevision,
@@ -58,7 +89,9 @@ export function createTestMaterialOptions(
       };
     },
     async runEmbeddingTask({ chunks, onProgress, onBatch }: MaterialEmbeddingTaskOptions) {
+      // Produce fixed vectors and report each completed chunk.
       const results = chunks.map((chunk, index) => {
+        // Report completion and derive a deterministic vector from the chunk.
         onProgress?.({
           completedChunks: index + 1,
           totalChunks: chunks.length,
@@ -80,7 +113,6 @@ export function createTestMaterialOptions(
     },
   });
   return {
-    database: TEST_DATABASE_OPTIONS,
     maxImportBytes: 10 * 1024 * 1024,
     chunking: { splitSearchWindowRatio: 0.75 },
     languageDetection: { minBlockUnits: 50 },
@@ -96,3 +128,12 @@ export function createTestMaterialOptions(
 }
 
 export const TEST_MATERIAL_OPTIONS = createTestMaterialOptions();
+
+export const TEST_PROJECT_OPTIONS = {
+  openDatabase: TEST_OPEN_DATABASE,
+  materials: TEST_MATERIAL_OPTIONS,
+  createMaterialCapabilities: (
+    project: { root: string; manifest: { id: string } },
+    database: ProjectDatabase,
+  ) => createMaterialCapabilities(project, database, TEST_MATERIAL_OPTIONS),
+};

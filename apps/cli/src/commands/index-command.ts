@@ -23,6 +23,10 @@ export async function executeIndexCommand(
   parsed: ParsedArguments,
   dependencies: RagCommandDependencies,
 ): Promise<void> {
+  // Execute index maintenance and release the resource owner after completion.
+  // 1. Validate the requested operation and resolve its project.
+  // 2. Run status, rebuild, or embedding through the project material service.
+  // 3. Close the project owner, or the standalone test adapter.
   const [subcommand] = parsed.positionals;
   if (
     parsed.positionals.length !== 1 ||
@@ -44,11 +48,8 @@ export async function executeIndexCommand(
     }
     await embedIndex(materials, root, resolveDebug(parsed, dependencies), dependencies.output);
   } finally {
-    try {
-      await materials.close();
-    } finally {
-      await dependencies.closeProject?.();
-    }
+    if (dependencies.closeProject !== undefined) await dependencies.closeProject();
+    else await materials.close();
   }
 }
 

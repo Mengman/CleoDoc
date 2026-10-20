@@ -7,11 +7,11 @@ import {
 } from "../../../../packages/config/src/index.js";
 import { AppError } from "../../../../packages/contracts/src/index.js";
 import {
-  type MaterialEmbeddingModel,
-  MaterialService,
-  type MaterialServiceOptions,
   parseMaterialEncodingLabel,
-} from "../../../../packages/knowledge/src/index.js";
+  type MaterialEmbeddingModel,
+  type MaterialServiceOptions,
+} from "../../../../packages/material/src/index.js";
+import type { MaterialService } from "../../../../packages/project/src/index.js";
 import {
   resolveEmbeddingModelDefinition,
   type ResolvedEmbeddingModelDefinition,
@@ -36,17 +36,12 @@ export async function runMaterialCommand(
   // Run one material command inside a project session and release it in reverse order.
   const config = getSoftwareConfig();
   const root = await resolveProjectRoot(context, optionString(parsed, "project"));
-  await context.projectService.open(root);
-  let materials: MaterialService | undefined;
+  const runtime = await context.projectService.open(root);
   try {
-    materials = await MaterialService.open(context.projectService, createMaterialServiceOptions());
+    const materials = runtime.materials;
     await executeMaterialCommand(parsed, context, materials, config.materials.maxImportBytes);
   } finally {
-    try {
-      await materials?.close();
-    } finally {
-      await context.projectService.close();
-    }
+    await context.projectService.close();
   }
 }
 
@@ -223,7 +218,6 @@ export function createMaterialServiceOptions(): MaterialServiceOptions {
   const config = getSoftwareConfig();
   const resourceRoot = path.resolve(path.dirname(getSoftwareDefaultConfigPath()), "..");
   return {
-    database: { busyTimeoutMs: config.database.busyTimeoutMs },
     maxImportBytes: config.materials.maxImportBytes,
     chunking: config.rag.chunking,
     languageDetection: config.rag.languageDetection,

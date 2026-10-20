@@ -1,7 +1,6 @@
 import { ChatService } from "../../../../packages/agent/src/index.js";
 import { getSoftwareConfig } from "../../../../packages/config/src/index.js";
 import { AppError } from "../../../../packages/contracts/src/index.js";
-import { KnowledgeToolService } from "../../../../packages/knowledge/src/index.js";
 import { DocumentService } from "../../../../packages/project/src/index.js";
 import {
   assertOnlyOptions,
@@ -13,7 +12,6 @@ import { LlmDebugFileLogger } from "../debug-log.js";
 import { chatServiceOptions, providerServiceFromArguments } from "./chat-settings.js";
 import { resolveProjectRoot, type CliCommandContext } from "./command-context.js";
 import { runInteractiveChat } from "./interactive-chat.js";
-import { createMaterialServiceOptions } from "./material-command.js";
 import { generateOnce } from "./send-chat-message.js";
 
 export async function runChatCommand(
@@ -22,7 +20,7 @@ export async function runChatCommand(
 ): Promise<void> {
   // Run single-turn or interactive chat with the selected project and provider configuration.
   // 1. Validate CLI arguments and resolve the active project and model.
-  // 2. Open the knowledge, chat, and optional debug services.
+  // 2. Open the material, chat, and optional debug services.
   // 3. Select a new, explicit, or interactive conversation flow.
   // 4. Close every opened service in reverse ownership order.
   assertOnlyOptions(parsed, [
@@ -57,26 +55,19 @@ export async function runChatCommand(
   }
   const provider = providerServiceFromArguments(providerId, model, parsed);
   const debug = parsed.options.has("debug") ? optionBoolean(parsed, "debug") : config.debug.enabled;
-  const project = await context.projectService.open(root);
-  const knowledge = await KnowledgeToolService.open(
-    context.projectService,
-    createMaterialServiceOptions(),
-  ).catch(async (error: unknown) => {
-    await context.projectService.close();
-    throw error;
-  });
-  const chat = await ChatService.open(context.projectService, chatServiceOptions(), {
-    knowledge,
+  const runtime = await context.projectService.open(root);
+  const project = runtime.project;
+  const materials = runtime.materials;
+  const chat = await ChatService.open(runtime, chatServiceOptions(), {
+    material: materials,
     provider,
   }).catch(async (error: unknown) => {
-    await knowledge.close();
     await context.projectService.close();
     throw error;
   });
   const debugLogger = debug
     ? await LlmDebugFileLogger.create(project.root).catch(async (error: unknown) => {
         await chat.close();
-        await knowledge.close();
         await context.projectService.close();
         throw error;
       })
@@ -115,13 +106,9 @@ export async function runChatCommand(
       await chat.close();
     } finally {
       try {
-        await knowledge.close();
+        await debugLogger?.close();
       } finally {
-        try {
-          await debugLogger?.close();
-        } finally {
-          await context.projectService.close();
-        }
+        await context.projectService.close();
       }
     }
   }

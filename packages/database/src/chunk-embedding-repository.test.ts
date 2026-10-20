@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { TEST_DATABASE_OPTIONS } from "../../../test/runtime-options.js";
 import { ChunkEmbeddingRepository } from "./chunk-embedding-repository.js";
-import { KnowledgeChunkRepository } from "./knowledge-chunk-repository.js";
+import { MaterialChunkRepository } from "./material-chunk-repository.js";
 import { ProjectDatabase } from "./project-database.js";
 
 const temporaryDirectories: string[] = [];
@@ -78,7 +78,7 @@ describe("ChunkEmbeddingRepository", () => {
   it("discards a result when the chunk changes after its snapshot was selected", async () => {
     const { database } = await createIndexedSource();
     const embeddings = new ChunkEmbeddingRepository(database);
-    const chunks = new KnowledgeChunkRepository(database);
+    const chunks = new MaterialChunkRepository(database);
     try {
       const snapshot = embeddings.listPending("project-1", "zh", MODEL).chunks[0]!;
       await chunks.replaceForSource({
@@ -150,7 +150,7 @@ async function createIndexedSource(): Promise<{
       )
       .run(SOURCE_HASH);
   });
-  const chunks = await new KnowledgeChunkRepository(database).replaceForSource({
+  const chunks = await new MaterialChunkRepository(database).replaceForSource({
     sourceId: "source-1",
     expectedContentHash: SOURCE_HASH,
     parserVersion: "parser-v1",

@@ -1,12 +1,13 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { TEST_PROJECT_OPTIONS } from "../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { KnowledgeSource } from "../../contracts/src/index.js";
-import { ProjectService } from "../../project/src/index.js";
 import { TEST_DATABASE_OPTIONS } from "../../../test/runtime-options.js";
+import type { MaterialSource } from "../../contracts/src/index.js";
+import { ProjectService } from "../../project/src/index.js";
 import { MaterialRepository } from "./material-repository.js";
 import { ProjectDatabase } from "./project-database.js";
 
@@ -23,7 +24,7 @@ afterEach(async () => {
 describe("sources title schema", () => {
   it("rejects duplicate material titles in one project", async () => {
     const root = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(root, "novel.cleo"),
     );
     const database = await ProjectDatabase.open(project.root, TEST_DATABASE_OPTIONS);
@@ -45,7 +46,7 @@ function source(
   title: string,
   fileName: string,
   hashSeed: string,
-): KnowledgeSource {
+): MaterialSource {
   const now = new Date().toISOString();
   return {
     schemaVersion: 1,

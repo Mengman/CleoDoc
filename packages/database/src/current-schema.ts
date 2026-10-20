@@ -1,7 +1,7 @@
 export const CURRENT_SCHEMA_VERSION = 12 as const;
 
-export const KNOWLEDGE_INDEX_SCHEMA_SQL = `
-  CREATE TABLE knowledge_chunks (
+export const MATERIAL_INDEX_SCHEMA_SQL = `
+  CREATE TABLE material_chunks (
     chunk_rowid INTEGER PRIMARY KEY,
     chunk_id TEXT NOT NULL UNIQUE,
     source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
@@ -15,33 +15,33 @@ export const KNOWLEDGE_INDEX_SCHEMA_SQL = `
     UNIQUE (source_id, ordinal)
   );
 
-  CREATE INDEX knowledge_chunks_source_rowid
-    ON knowledge_chunks(source_id, chunk_rowid);
+  CREATE INDEX material_chunks_source_rowid
+    ON material_chunks(source_id, chunk_rowid);
 
-  CREATE VIRTUAL TABLE knowledge_chunk_fts USING fts5(
+  CREATE VIRTUAL TABLE material_chunk_fts USING fts5(
     content,
-    content='knowledge_chunks',
+    content='material_chunks',
     content_rowid='chunk_rowid',
     tokenize='trigram'
   );
 
-  CREATE TRIGGER knowledge_chunk_fts_insert AFTER INSERT ON knowledge_chunks
+  CREATE TRIGGER material_chunk_fts_insert AFTER INSERT ON material_chunks
   BEGIN
-    INSERT INTO knowledge_chunk_fts(rowid, content)
+    INSERT INTO material_chunk_fts(rowid, content)
     VALUES (new.chunk_rowid, new.content);
   END;
 
-  CREATE TRIGGER knowledge_chunk_fts_delete AFTER DELETE ON knowledge_chunks
+  CREATE TRIGGER material_chunk_fts_delete AFTER DELETE ON material_chunks
   BEGIN
-    INSERT INTO knowledge_chunk_fts(knowledge_chunk_fts, rowid, content)
+    INSERT INTO material_chunk_fts(material_chunk_fts, rowid, content)
     VALUES ('delete', old.chunk_rowid, old.content);
   END;
 
-  CREATE TRIGGER knowledge_chunk_fts_update AFTER UPDATE OF content ON knowledge_chunks
+  CREATE TRIGGER material_chunk_fts_update AFTER UPDATE OF content ON material_chunks
   BEGIN
-    INSERT INTO knowledge_chunk_fts(knowledge_chunk_fts, rowid, content)
+    INSERT INTO material_chunk_fts(material_chunk_fts, rowid, content)
     VALUES ('delete', old.chunk_rowid, old.content);
-    INSERT INTO knowledge_chunk_fts(rowid, content)
+    INSERT INTO material_chunk_fts(rowid, content)
     VALUES (new.chunk_rowid, new.content);
   END;
 
@@ -57,7 +57,7 @@ export const KNOWLEDGE_INDEX_SCHEMA_SQL = `
     embedding_model_rowid INTEGER NOT NULL
       REFERENCES embedding_models(embedding_model_rowid) ON DELETE CASCADE,
     chunk_rowid INTEGER NOT NULL
-      REFERENCES knowledge_chunks(chunk_rowid) ON DELETE CASCADE,
+      REFERENCES material_chunks(chunk_rowid) ON DELETE CASCADE,
     content_hash TEXT NOT NULL,
     embedding BLOB NOT NULL
       CHECK (length(embedding) > 0 AND length(embedding) % 4 = 0),
@@ -114,7 +114,7 @@ export const CURRENT_SCHEMA_SQL = `
   CREATE UNIQUE INDEX sources_title_unique
     ON sources(title);
 
-  ${KNOWLEDGE_INDEX_SCHEMA_SQL}
+  ${MATERIAL_INDEX_SCHEMA_SQL}
 
   CREATE TABLE conversation_sessions (
     id TEXT PRIMARY KEY,

@@ -373,7 +373,7 @@ Electron Main
 Single-Project Desktop Runtime
 ├─ ProjectService
 ├─ DocumentService
-├─ Material/KnowledgeService（SQLite / FTS5 / Vector）
+├─ Material/MaterialService（SQLite / FTS5 / Vector）
 └─ v0.1 AgentRuntime
           ↓
 Embedding Worker（node-llama-cpp / GGUF）
@@ -409,12 +409,12 @@ v0.2 沿用 v0.1 的单一前台 Tool Loop、Conversation/Session、压缩、历
 
 ## 8. 核心公共类型
 
-- `KnowledgeSource`：原始文件、网页快照、来源、作用域和版本。
-- `KnowledgeChunk`：公开 Chunk ID、来源、顺序、纯文本和当前格式对应的原文范围；向量和索引信息使用独立投影。
+- `MaterialSource`：原始文件、网页快照、来源、作用域和版本。
+- `MaterialChunk`：公开 Chunk ID、来源、顺序、纯文本和当前格式对应的原文范围；向量和索引信息使用独立投影。
 - `CanonFact`：事实声明、权威等级、状态、时间范围和证据。
 - `Entity`、`Relation`、`StoryEvent`：实体、关系和时间事件图。
-- `KnowledgeCandidate`：尚未确认的自动抽取事实或关系。
-- `KnowledgeConflict`：冲突双方、证据、影响范围和处理状态。
+- `MaterialCandidate`：尚未确认的自动抽取事实或关系。
+- `MaterialConflict`：冲突双方、证据、影响范围和处理状态。
 - `RetrievalProfile`：任务的过滤、召回、排序和预算配置。
 - `RetrievalContext`：一次检索最终采用的知识块、来源和字符总数；普通检索不持久化 Query、候选轨迹或排除项。
 - `AgentJob`：可恢复的 Agent 工作单元。

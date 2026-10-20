@@ -155,6 +155,12 @@ export class ProjectDatabase {
       );
     }
     if (appliedVersions.includes(CURRENT_SCHEMA_VERSION)) {
+      const materialTable = this.database
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'material_chunks'")
+        .get();
+      if (materialTable === undefined) {
+        throw new AppError("DATABASE_ERROR", "项目数据库使用旧的资料结构，请创建新项目。");
+      }
       return;
     }
 

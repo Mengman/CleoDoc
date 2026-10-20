@@ -2,14 +2,21 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { TEST_PROJECT_OPTIONS } from "../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { senderForProvider } from "../../../test/model-sender.js";
+import {
+  TEST_CHAT_OPTIONS,
+  TEST_CONTEXT_POLICY,
+  TEST_DATABASE_OPTIONS,
+} from "../../../test/runtime-options.js";
 import type {
   ModelEvent,
   ModelProvider,
-  ProviderModelRequest,
   ProviderHealth,
+  ProviderModelRequest,
   StoredMessage,
 } from "../../contracts/src/index.js";
 import {
@@ -19,12 +26,6 @@ import {
 } from "../../database/src/index.js";
 import { DocumentService, ProjectService } from "../../project/src/index.js";
 import { ChatService } from "./chat-service.js";
-import {
-  TEST_CHAT_OPTIONS,
-  TEST_CONTEXT_POLICY,
-  TEST_DATABASE_OPTIONS,
-} from "../../../test/runtime-options.js";
-import { senderForProvider } from "../../../test/model-sender.js";
 import {
   projectMessagesForCompaction,
   segmentMessagesForCompaction,
@@ -51,7 +52,7 @@ afterEach(async () => {
 describe("session compaction", () => {
   it("keeps the old session active and logs an empty assembled result before validation", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const provider = senderForProvider(new EmptyCompactionProvider());
@@ -100,7 +101,7 @@ describe("session compaction", () => {
 
   it("chains inherited summaries across consecutive compactions and injects only the current one", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     await setProjectInstructions(project.root, "连续压缩项目规则");
@@ -184,7 +185,7 @@ describe("session compaction", () => {
 
   it("uses map-reduce Markdown compaction when one request cannot hold the session", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const provider = senderForProvider(new HierarchicalCompactionProvider(), "scripted", {
@@ -396,7 +397,7 @@ describe("session compaction", () => {
 
   it("projects tool results through each Tool contract without leaking retrieved content", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const database = await ProjectDatabase.open(project.root, TEST_DATABASE_OPTIONS);

@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { TEST_PROJECT_OPTIONS } from "../../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -14,12 +15,12 @@ import type {
   ProviderHealth,
 } from "../../../../packages/contracts/src/index.js";
 import { ProjectService } from "../../../../packages/project/src/index.js";
+import { MutableModelMessageSender } from "../../../../test/model-sender.js";
 import {
   TEST_CHAT_OPTIONS,
   TEST_DATABASE_OPTIONS,
   TEST_MATERIAL_OPTIONS,
 } from "../../../../test/runtime-options.js";
-import { MutableModelMessageSender } from "../../../../test/model-sender.js";
 import type { DesktopChatMessageEvent } from "../shared/desktop-api.js";
 import { DesktopChatService } from "./desktop-chat-service.js";
 import { DesktopProjectRuntime } from "./desktop-project-runtime.js";
@@ -202,7 +203,7 @@ async function createFixture(): Promise<{
     materials: TEST_MATERIAL_OPTIONS,
     provider,
   });
-  const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+  const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
     path.join(root, "chat.cleo"),
   );
   await runtime.open(project.root);

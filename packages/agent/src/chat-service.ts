@@ -1,11 +1,11 @@
 import type {
   ChatTurnResult,
-  ConversationRecord,
-  ConversationSummary,
-  ConversationSession,
-  ContextBudgetStatus,
-  ContextBudgetPolicy,
   CompactionEvent,
+  ContextBudgetPolicy,
+  ContextBudgetStatus,
+  ConversationRecord,
+  ConversationSession,
+  ConversationSummary,
   ModelExecution,
   ModelMessageSender,
   ModelRequest,
@@ -19,13 +19,12 @@ import { AppError, asAppError } from "../../contracts/src/index.js";
 import {
   ConversationRepository,
   ModelCallRepository,
+  ProjectDatabase,
   ProjectInstructionRepository,
   SessionRepository,
 } from "../../database/src/index.js";
-import type { ProjectDatabase } from "../../database/src/index.js";
+import type { MaterialService } from "../../project/src/index.js";
 import { DocumentService, ProjectService } from "../../project/src/index.js";
-import type { KnowledgeToolService } from "../../knowledge/src/index.js";
-import { ProjectToolCatalog, ProjectToolRuntime } from "./tool/index.js";
 import {
   DEFAULT_SYSTEM_PROMPT,
   describeModelRequest,
@@ -36,13 +35,14 @@ import {
 } from "./chat-request.js";
 import { CompactionService } from "./compaction-service.js";
 import {
-  createContextBudgetPolicy,
   ContextBudgetService,
+  createContextBudgetPolicy,
   estimateTokens,
   type ContextBudgetSettings,
 } from "./context-budget.js";
 import { ContextBuilder } from "./context-builder.js";
 import { emitLlmDebugEvent, type LlmDebugHandler } from "./debug-events.js";
+import { ProjectToolCatalog, ProjectToolRuntime } from "./tool/index.js";
 
 export { DEFAULT_SYSTEM_PROMPT } from "./chat-request.js";
 export type { SendMessageInput } from "./chat-request.js";
@@ -70,7 +70,7 @@ function describeModelRequestWithExecution(
 }
 
 export interface ChatServiceDependencies {
-  readonly knowledge?: KnowledgeToolService;
+  readonly material?: MaterialService;
   readonly provider?: ModelMessageSender;
 }
 
@@ -90,7 +90,7 @@ export class ChatService {
     private readonly database: ProjectDatabase,
     private readonly options: ChatServiceOptions,
     private readonly dependencies: ChatServiceDependencies,
-    private readonly projectServiceToClose: ProjectService | undefined,
+    private readonly databaseToClose: ProjectDatabase | undefined,
   ) {
     this.repository = new ConversationRepository(database);
     this.sessions = new SessionRepository(database);
@@ -101,37 +101,40 @@ export class ChatService {
       documents: this.documents,
       projectInstructions: this.projectInstructions,
       history: this.sessions,
-      ...(dependencies.knowledge === undefined ? {} : { knowledge: dependencies.knowledge }),
+      ...(dependencies.material === undefined ? {} : { material: dependencies.material }),
     });
   }
 
   static async open(
-    projectServiceOrRoot: ProjectService | string,
+    projectServiceOrRoot:
+      { readonly project: { readonly root: string }; readonly database: ProjectDatabase } | string,
     options: ChatServiceOptions,
     dependencies: ChatServiceDependencies = {},
   ): Promise<ChatService> {
-    // Open chat behavior against an existing project session or a compatibility project scope.
-    // 1. Reuse the supplied ProjectService, or create and open one for the legacy path input.
-    // 2. Build chat repositories and recover interrupted session and model-call work.
-    // 3. Close only a compatibility ProjectService if recovery cannot complete.
-    const ownsProjectService = typeof projectServiceOrRoot === "string";
-    const projectService = ownsProjectService
-      ? new ProjectService(options.database)
+    // Bind legacy chat to injected project storage or its standalone path entry.
+    // 1. Resolve the supplied runtime or open storage for the standalone legacy entry.
+    // 2. Build repositories and recover interrupted session work.
+    // 3. Release standalone storage if recovery fails.
+    const ownsDatabase = typeof projectServiceOrRoot === "string";
+    const projectService = ownsDatabase
+      ? {
+          project: await ProjectService.readProject(projectServiceOrRoot),
+          database: await ProjectDatabase.open(projectServiceOrRoot, options.database),
+        }
       : projectServiceOrRoot;
-    if (ownsProjectService) await projectService.open(projectServiceOrRoot);
     try {
       const service = new ChatService(
         projectService.project.root,
         projectService.database,
         options,
         dependencies,
-        ownsProjectService ? projectService : undefined,
+        ownsDatabase ? projectService.database : undefined,
       );
       await service.sessions.recoverInterruptedJobs();
       await service.modelCalls.recoverInterruptedCalls();
       return service;
     } catch (error) {
-      if (ownsProjectService) await projectService.close();
+      if (ownsDatabase) await projectService.database.close();
       throw error;
     }
   }
@@ -521,7 +524,7 @@ export class ChatService {
 
   async close(): Promise<void> {
     this.toolRuntimes.clear();
-    await this.projectServiceToClose?.close();
+    await this.databaseToClose?.close();
   }
 
   private getToolRuntime(conversation: ConversationRecord): ProjectToolRuntime {

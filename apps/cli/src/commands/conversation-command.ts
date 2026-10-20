@@ -9,11 +9,16 @@ export async function runConversationCommand(
   parsed: ParsedArguments,
   context: CliCommandContext,
 ): Promise<void> {
+  // Read conversation views from an explicitly opened project runtime.
+  // 1. Resolve the project and open the legacy chat adapter.
+  // 2. Print the requested list or conversation history.
+  // 3. Close chat before releasing the project runtime.
   const [subcommand, conversationId] = parsed.positionals;
   assertOnlyOptions(parsed, ["project"]);
   const root = await resolveProjectRoot(context, optionString(parsed, "project"));
-  const project = await context.projectService.open(root);
-  const chat = await ChatService.open(context.projectService, chatServiceOptions()).catch(
+  const runtime = await context.projectService.open(root);
+  const project = runtime.project;
+  const chat = await ChatService.open(runtime, chatServiceOptions()).catch(
     async (error: unknown) => {
       await context.projectService.close();
       throw error;

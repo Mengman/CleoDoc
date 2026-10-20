@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { ProjectDatabase } from "../../../packages/database/src/index.js";
 
 import { stdin as input, stdout as output } from "node:process";
 
@@ -15,7 +16,8 @@ import { runEmbeddingCommand } from "./commands/embedding-command.js";
 import { runHelpCommand } from "./commands/help-command.js";
 import { runIndexCommand } from "./commands/index-command.js";
 import { runInitCommand } from "./commands/init-command.js";
-import { runMaterialCommand } from "./commands/material-command.js";
+import { createMaterialCapabilities } from "../../../packages/material/src/index.js";
+import { createMaterialServiceOptions, runMaterialCommand } from "./commands/material-command.js";
 import { runOpenCommand } from "./commands/open-command.js";
 import { runProviderCommand } from "./commands/provider-command.js";
 import { runSearchCommand } from "./commands/search-command.js";
@@ -84,10 +86,17 @@ async function main(argumentsList: readonly string[]): Promise<void> {
 }
 
 async function initializeApplication(): Promise<void> {
+  // Load configuration and inject storage and material adapters into the project lifecycle.
   const loaded = await initializeSoftwareConfig();
+  const materials = createMaterialServiceOptions();
   commandContext = {
     appState,
-    projectService: new ProjectService({ busyTimeoutMs: loaded.config.database.busyTimeoutMs }),
+    projectService: new ProjectService({
+      openDatabase: (root) => ProjectDatabase.open(root, loaded.config.database),
+      materials,
+      createMaterialCapabilities: (project, database) =>
+        createMaterialCapabilities(project, database, materials),
+    }),
     input,
     output,
   };

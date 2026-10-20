@@ -1,13 +1,13 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { TEST_PROJECT_OPTIONS } from "../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { AppError } from "../../contracts/src/index.js";
 import { DocumentService } from "./document-service.js";
 import { ProjectService } from "./project-service.js";
-import { TEST_DATABASE_OPTIONS } from "../../../test/runtime-options.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -22,7 +22,7 @@ afterEach(async () => {
 describe("ProjectService and DocumentService", () => {
   it("creates a portable project with a healthy SQLite database", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
       "测试小说",
     );
@@ -30,7 +30,7 @@ describe("ProjectService and DocumentService", () => {
     const manifest = JSON.parse(
       await readFile(path.join(project.root, "cleo.project.json"), "utf8"),
     ) as { name: string };
-    const status = await new ProjectService(TEST_DATABASE_OPTIONS).status(project.root);
+    const status = await new ProjectService(TEST_PROJECT_OPTIONS).status(project.root);
 
     expect(manifest.name).toBe("测试小说");
     expect(status.database).toBe("ok");
@@ -39,7 +39,7 @@ describe("ProjectService and DocumentService", () => {
 
   it("saves, reads, lists and deletes Markdown documents", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const documents = new DocumentService(project.root);
@@ -74,7 +74,7 @@ describe("ProjectService and DocumentService", () => {
     // 2. Confirm the read-only list and reader expose only the two supported formats.
     // 3. Confirm the original document API still treats TXT as read-only external content.
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const nestedDirectory = path.join(project.root, "manuscript", "volume-01");
@@ -109,7 +109,7 @@ describe("ProjectService and DocumentService", () => {
 
   it("rejects paths outside manuscript and project", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const documents = new DocumentService(project.root);

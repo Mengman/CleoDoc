@@ -1,6 +1,6 @@
 # CleoDoc 数据库设计
 
-> pi 目标架构已通过。本文仍记录当前 Schema v12；M2 将直接重构数据库，把会话迁往 pi JSONL、指令迁往 revision 文件，保留知识投影与必要独立审计记录。抛弃所有遗留数据库数据，删除历史升级链路，不编写迁移、转换或回填逻辑；新数据库直接创建目标结构，字段与版本标识在 M2 确定，不预设为 v13。边界与验证见[新项目存储](./PI_AGENT_MIGRATION_DESIGN.md#51-新项目存储)，不能将此计划视为已经执行的数据库变更。
+> pi 目标架构已通过。本文仍记录当前 Schema v12；M2 将直接重构数据库，把会话迁往 pi JSONL、指令迁往 revision 文件，保留资料投影与必要独立审计记录。抛弃所有遗留数据库数据，删除历史升级链路，不编写迁移、转换或回填逻辑；新数据库直接创建目标结构，字段与版本标识在 M2 确定，不预设为 v13。边界与验证见[新项目存储](./PI_AGENT_MIGRATION_DESIGN.md#51-新项目存储)，不能将此计划视为已经执行的数据库变更。
 
 > 新会话模型统一为 pi Session，不保留 SQL Conversation 或外部 conversation.json。身份、标题与项目标记复用原生 header/session_info/custom 条目；审计使用原生 sessionId 逻辑引用，不依赖旧会话外键。详见[会话模型](./PI_AGENT_MIGRATION_DESIGN.md#5-session-与数据归属)。
 
@@ -9,12 +9,14 @@
 > 实现：`packages/database`，每个 Project 使用 `.cleo/project.sqlite`
 > 会话算法见[会话压缩设计](./SESSION_COMPACTION_DESIGN.md)，检索算法见[本地 RAG 设计](./LOCAL_RAG_INGESTION_DESIGN.md)。
 
+资料相关命名统一使用 material，当前建库结构使用 `material_chunks`、`material_chunk_fts`。采用旧命名的数据库不再支持，打开时明确拒绝，不执行表重命名或数据转换。历史迁移链将在 M2 删除。
+
 ## 1. 数据库职责
 
 SQLite 保存两类数据：
 
 - **不可丢失的项目运行数据**：Conversation、Session、Message、CompactionJob 摘要、项目指令 Revision 和 ModelCall 审计。
-- **可重建的知识投影**：Source 状态、Chunk、FTS 和 Embedding。
+- **可重建的资料投影**：Source 状态、Chunk、FTS 和 Embedding。
 
 正文、资料原件和可移植 Source 元数据仍保存在项目文件中。数据库损坏不能导致原始作品或资料丢失；索引可以从事实源重建。
 
@@ -59,8 +61,8 @@ erDiagram
     compaction_jobs ||--o{ compaction_job_model_call_mapping : maps
     model_calls ||--o| compaction_job_model_call_mapping : called_by
     model_calls o|--o| messages : produces
-    sources ||--o{ knowledge_chunks : contains
-    knowledge_chunks ||--o{ chunk_embeddings : embedded_as
+    sources ||--o{ material_chunks : contains
+    material_chunks ||--o{ chunk_embeddings : embedded_as
     embedding_models ||--o{ chunk_embeddings : uses
 ```
 
@@ -230,7 +232,7 @@ CompactionJob 不保存 Provider、模型或聚合用量；实际调用身份和
 
 资料重命名只修改 title 及事实元数据，不修改 `relative_path` 或原文件名。相同 Content Hash 拒绝重复导入。
 
-### 5.10 `knowledge_chunks`
+### 5.10 `material_chunks`
 
 资料的纯文本 Chunk；不保存 CDM 标签或标题路径。
 
@@ -287,7 +289,7 @@ CompactionJob 不保存 Provider、模型或聚合用量；实际调用身份和
 
 ### 6.2 资料 FTS
 
-`knowledge_chunk_fts` 以 `knowledge_chunks.content` 为 External Content，使用 trigram Tokenizer。Insert/Delete/Content Update Trigger 维护索引。Source 删除级联删除 Chunk，并触发 FTS 删除；索引损坏可执行重建。
+`material_chunk_fts` 以 `material_chunks.content` 为 External Content，使用 trigram Tokenizer。Insert/Delete/Content Update Trigger 维护索引。Source 删除级联删除 Chunk，并触发 FTS 删除；索引损坏可执行重建。
 
 ## 7. 主要索引与约束
 
@@ -296,7 +298,7 @@ CompactionJob 不保存 Provider、模型或聚合用量；实际调用身份和
 | `sources_title_unique` | `sources.title` | 单项目资料名唯一 |
 | `sources_project_updated` | `project_id, updated_at DESC` | 资料列表 |
 | `sources_project_content_hash` | `project_id, content_hash` | 内容去重 |
-| `knowledge_chunks_source_rowid` | `source_id, chunk_rowid` | Source 内顺序读取与删除 |
+| `material_chunks_source_rowid` | `source_id, chunk_rowid` | Source 内顺序读取与删除 |
 | `chunk_embeddings_chunk_rowid` | `chunk_rowid` | Chunk 向量清理与检查 |
 | `conversation_sessions_one_active` | Conversation 且状态 active/compacting | 每个 Conversation 至多一个当前 Session |
 | `messages_session_sequence` | `session_id, sequence` | 当前 Session 组装 |

@@ -6,23 +6,22 @@ import type {
   ProjectInstructionRepository,
   SessionRepository,
 } from "../../../database/src/index.js";
-import type { DocumentService } from "../../../project/src/index.js";
-import type { KnowledgeToolService } from "../../../knowledge/src/index.js";
+import type { DocumentService, MaterialService } from "../../../project/src/index.js";
+import {
+  ReadConversationMessageTool,
+  SearchConversationHistoryTool,
+} from "./conversation-history-tools.js";
 import {
   ListProjectDocumentsTool,
   ReadProjectDocumentTool,
   WriteProjectDocumentTool,
 } from "./document-tools.js";
+import { createMaterialTools } from "./material-tools.js";
 import {
   AppendProjectInstructionsTool,
   ReadProjectInstructionsTool,
   SetProjectInstructionsTool,
 } from "./project-instructions-tools.js";
-import {
-  ReadConversationMessageTool,
-  SearchConversationHistoryTool,
-} from "./conversation-history-tools.js";
-import { createKnowledgeTools } from "./knowledge-tools.js";
 import {
   asUnknownTool,
   toolFailure,
@@ -100,7 +99,7 @@ export interface ProjectToolCatalogDependencies {
   documents: DocumentService;
   projectInstructions?: ProjectInstructionRepository;
   history?: SessionRepository;
-  knowledge?: KnowledgeToolService;
+  material?: MaterialService;
 }
 
 export interface ProjectToolInfo {
@@ -155,8 +154,8 @@ export class ProjectToolCatalog implements Tool<ProjectToolCatalogInput, Project
         asUnknownTool(new ReadConversationMessageTool(dependencies.history)),
       );
     }
-    if (dependencies.knowledge !== undefined) {
-      tools.push(...createKnowledgeTools(dependencies.knowledge));
+    if (dependencies.material !== undefined) {
+      tools.push(...createMaterialTools(dependencies.material));
     }
     return new ProjectToolCatalog(tools);
   }

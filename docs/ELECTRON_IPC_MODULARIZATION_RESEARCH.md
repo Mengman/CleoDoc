@@ -24,7 +24,7 @@
 | `main/desktop-project-runtime.ts` | 506  | 单活动项目、服务生命周期、任务与领域调用入口                                 |
 | `main/desktop-chat-service.ts`    | 200  | 聊天服务调用、流事件投影与审批等待                                           |
 
-因此，“所有功能都写在 desktop-ipc.ts”并不准确。Project、Document、Knowledge、RAG、Agent 已经在 Core 中分离。真正聚集的是 Electron 接线与交互编排：资料导入、聊天审批、主题、项目切换和窗口菜单共享一个注册函数，Schema 导入和错误转换也大量重复。
+因此，“所有功能都写在 desktop-ipc.ts”并不准确。Project、Document、Material、RAG、Agent 已经在 Core 中分离。真正聚集的是 Electron 接线与交互编排：资料导入、聊天审批、主题、项目切换和窗口菜单共享一个注册函数，Schema 导入和错误转换也大量重复。
 
 以导入资料为例，目前的调用路径已经是：
 

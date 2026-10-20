@@ -1,22 +1,23 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { openTestMaterialService, TEST_PROJECT_OPTIONS } from "../../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { AppStateService } from "../../../../packages/config/src/index.js";
 import { AppError } from "../../../../packages/contracts/src/index.js";
-import { MaterialService } from "../../../../packages/knowledge/src/index.js";
-import type { MaterialServiceOptions } from "../../../../packages/knowledge/src/material-types.js";
-import { ProjectService } from "../../../../packages/project/src/index.js";
+import type { MaterialServiceOptions } from "../../../../packages/material/src/material-types.js";
 import { FakeModelProvider } from "../../../../packages/model-providers/src/index.js";
+import type { ProjectDatabase } from "../../../../packages/database/src/index.js";
+import { ProjectService } from "../../../../packages/project/src/index.js";
+import { senderForProvider } from "../../../../test/model-sender.js";
 import {
   createTestMaterialOptions,
   TEST_CHAT_OPTIONS,
   TEST_DATABASE_OPTIONS,
   TEST_MATERIAL_OPTIONS,
 } from "../../../../test/runtime-options.js";
-import { senderForProvider } from "../../../../test/model-sender.js";
 import type { ManuscriptDocumentsChangedEvent } from "../shared/desktop-api.js";
 import { DesktopProjectRuntime, toDesktopOperationError } from "./desktop-project-runtime.js";
 
@@ -157,7 +158,7 @@ describe("DesktopProjectRuntime", () => {
     // 3. Switch projects and confirm the previous titles are no longer visible.
     const fixture = await createRuntimeFixture();
     const project = await fixture.projectService.create(path.join(fixture.root, "materials.cleo"));
-    const materials = await MaterialService.open(project.root, TEST_MATERIAL_OPTIONS);
+    const materials = await openTestMaterialService(project.root, TEST_MATERIAL_OPTIONS);
     await materials.addText("灯塔守卫名册", { title: "人物名册" });
     await materials.addText("潮汐与港口记录", { title: "港口资料", format: "markdown" });
     await materials.close();
@@ -185,7 +186,7 @@ describe("DesktopProjectRuntime", () => {
       },
       embeddingFailure: null,
     });
-    const importedMaterials = await MaterialService.open(project.root, TEST_MATERIAL_OPTIONS);
+    const importedMaterials = await openTestMaterialService(project.root, TEST_MATERIAL_OPTIONS);
     try {
       await expect(importedMaterials.getIndexStatus()).resolves.toEqual(
         expect.arrayContaining([
@@ -365,7 +366,7 @@ async function createRuntimeFixture(
 ): Promise<{
   root: string;
   runtime: DesktopProjectRuntime;
-  projectService: ProjectService;
+  projectService: ProjectService<ProjectDatabase>;
   appStateService: AppStateService;
 }> {
   // Create isolated project, state, and runtime services for one lifecycle test.
@@ -375,7 +376,7 @@ async function createRuntimeFixture(
   return {
     root,
     appStateService,
-    projectService: new ProjectService(TEST_DATABASE_OPTIONS),
+    projectService: new ProjectService(TEST_PROJECT_OPTIONS),
     runtime: new DesktopProjectRuntime({
       ...TEST_DATABASE_OPTIONS,
       appStateService,

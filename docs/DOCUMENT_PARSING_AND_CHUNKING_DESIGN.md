@@ -122,7 +122,7 @@ v0.3 若支持从文件夹导入，采用部分成功，不引入批次事务：
 
 ### 2.5 名称与 Tool 边界
 
-- `KnowledgeSource.id` 和 `sources.id` 只承担内部关联。
+- `MaterialSource.id` 和 `sources.id` 只承担内部关联。
 - Source 元数据和 SQLite 都要求 title 在项目内唯一。
 - `MaterialService` 在文件写入前检查 title 与目标文件名冲突；`rename` 使用相同 title 规则，只修改 Source 元数据和数据库投影。
 - 三个 RAG Tool v2 以 title 选择资料，Application Service 在内部解析为 Source ID；LLM 可见 JSON 不包含 Source UUID。
@@ -134,7 +134,7 @@ v0.3 若支持从文件夹导入，采用部分成功，不引入批次事务：
 - GB2312、GBK 或 GB18030 文本仍可导入，项目副本统一为 UTF-8，解析范围和 Hash 继续基于该副本。
 - 相同 title 的第二份资料被拒绝；重命名为已有 title 也被拒绝，既有资料不受影响。
 - 修改 title 后，原始文件名、内容 Hash、Chunk、FTS 和 Embedding 不变化。
-- `list_materials`、`search_knowledge` 和 `read_material_context` 的 v2 JSON 中不出现 Source UUID 或 `source` 字段。
+- `list_materials`、`search_materials` 和 `read_material_context` 的 v2 JSON 中不出现 Source UUID 或 `source` 字段。
 - 文件夹导入遇到冲突时，其他合法文件仍成功，并能分别查看成功项和失败原因。
 
 ## 3. Source Hash 与更新检测
@@ -423,13 +423,13 @@ C = A + B
 - 不复制上级标题或生成原文不存在的上下文标题。
 - 相同输入、解析器版本、Chunker 版本和有效配置必须产生相同的 Chunk 内容、顺序及边界。
 - 每个最终 Chunk 都必须满足 `countDocumentTokens(content) <= maxInputTokens`。
-- 开发期切片预览同时保存 `characterCount` 与当前模型的 `tokenCount`；`knowledge_chunks` 不保存通用 Token 数，因为该值依赖具体模型。
+- 开发期切片预览同时保存 `characterCount` 与当前模型的 `tokenCount`；`material_chunks` 不保存通用 Token 数，因为该值依赖具体模型。
 - 合并后的 `start_offset` 取第一个片段的起点，`end_offset` 取最后一个片段的终点，两者之间必须是原始资料中的连续范围。
 - 规范化纯文本可以删除范围内的 Markdown 标记和纯样式，但不能增添被宣称为原文的生成文字。
 
 ## 9. Chunk 纯文本
 
-`knowledge_chunks.content` 只包含可检索纯文本：
+`material_chunks.content` 只包含可检索纯文本：
 
 - 删除 CDM/XML 标签。
 - 删除 Markdown 格式符号。
@@ -488,7 +488,7 @@ end_offset
 
 - TXT 和 Markdown 可以稳定解析为无纯样式的临时 CDM。
 - 相同输入和配置产生相同 Chunk 内容及边界。
-- `knowledge_chunks.content` 不包含 CDM 或 Markdown 格式标记。
+- `material_chunks.content` 不包含 CDM 或 Markdown 格式标记。
 - 每个 Chunk 都能通过 Source 与字节范围打开原始资料对应位置。
 - 删除临时 CDM 后，FTS、Embedding、RAG 和引用回溯仍可正常工作。
 - Source Hash 不一致时，旧位置被识别为过期，不能继续宣称精确定位有效。

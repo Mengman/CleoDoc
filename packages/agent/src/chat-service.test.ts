@@ -2,9 +2,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { TEST_PROJECT_OPTIONS } from "../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { MutableModelMessageSender, senderForProvider } from "../../../test/model-sender.js";
+import { TEST_CHAT_OPTIONS } from "../../../test/runtime-options.js";
 import type {
   ModelEvent,
   ModelProvider,
@@ -15,8 +18,6 @@ import { AppError } from "../../contracts/src/index.js";
 import { FakeModelProvider } from "../../model-providers/src/index.js";
 import { DocumentService, ProjectService } from "../../project/src/index.js";
 import { ChatService } from "./chat-service.js";
-import { TEST_CHAT_OPTIONS, TEST_DATABASE_OPTIONS } from "../../../test/runtime-options.js";
-import { MutableModelMessageSender, senderForProvider } from "../../../test/model-sender.js";
 import type { LlmDebugEvent } from "./debug-events.js";
 
 const temporaryDirectories: string[] = [];
@@ -32,7 +33,7 @@ afterEach(async () => {
 describe("ChatService", () => {
   it("persists a streamed chat turn and supports continuing the conversation", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
       "雨夜",
     );
@@ -90,7 +91,7 @@ describe("ChatService", () => {
 
   it("persists the conversation id and all prior messages when a turn times out", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const provider = new MutableModelMessageSender(
@@ -137,7 +138,7 @@ describe("ChatService", () => {
 
   it("uses the current model for each turn without binding it to the conversation", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const provider = new MutableModelMessageSender(new FakeModelProvider("模型 A"), "model-a");
@@ -174,7 +175,7 @@ describe("ChatService", () => {
 
   it("executes an approved write tool call and returns the model's final response", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const provider = new ToolCallingModelProvider();
@@ -269,7 +270,7 @@ describe("ChatService", () => {
 
   it("injects an approved database project-instruction revision on the next tool round", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const provider = new ProjectInstructionToolProvider();
@@ -298,7 +299,7 @@ describe("ChatService", () => {
 
   it("restores a catalog get load after reopening the project", async () => {
     const directory = await createTemporaryDirectory();
-    const project = await new ProjectService(TEST_DATABASE_OPTIONS).create(
+    const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
     );
     const provider = new PersistentToolProvider();

@@ -23,6 +23,10 @@ export async function executeSearchCommand(
   parsed: ParsedArguments,
   dependencies: RagCommandDependencies,
 ): Promise<void> {
+  // Execute material retrieval using the selected project and search mode.
+  // 1. Validate query options and resolve the project.
+  // 2. Run the requested retrieval mode and render its result.
+  // 3. Close the project owner, or the standalone test adapter.
   assertOnlyOptions(parsed, [
     "project",
     "limit",
@@ -72,11 +76,8 @@ export async function executeSearchCommand(
     }
     await semanticSearch(materials, root, query, limit, debug, dependencies.output);
   } finally {
-    try {
-      await materials.close();
-    } finally {
-      await dependencies.closeProject?.();
-    }
+    if (dependencies.closeProject !== undefined) await dependencies.closeProject();
+    else await materials.close();
   }
 }
 

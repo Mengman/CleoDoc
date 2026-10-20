@@ -26,7 +26,7 @@ Tool 是非确定性的 LLM 与确定性的 CleoDoc Core 之间的操作契约�
 
 ### 1.1 面向领域任务，不映射底层 API
 
-Tool 应表达主笔能够理解的创作动作，例如 `search_knowledge`、`read_project_document`、`write_draft` 和 `propose_canon_change`，不得把 SQLite 表操作、文件系统细节或 Repository CRUD 直接暴露给模型。始终连续发生且没有独立决策价值的底层操作应由一个 Tool 在内部完成。
+Tool 应表达主笔能够理解的创作动作，例如 `search_materials`、`read_project_document`、`write_draft` 和 `propose_canon_change`，不得把 SQLite 表操作、文件系统细节或 Repository CRUD 直接暴露给模型。始终连续发生且没有独立决策价值的底层操作应由一个 Tool 在内部完成。
 
 ### 1.2 少量、清晰、互不混淆
 
@@ -277,7 +277,7 @@ Tool 可以长期持有稳定的基础设施依赖，例如 `DocumentService`、
 | `SetProjectInstructionsTool` | `set_project_instructions` | `catalog` | `ask` | 已实现 |
 | `SearchConversationHistoryTool` | `search_conversation_history` | `catalog` | `auto` | 已实现 |
 | `ReadConversationMessageTool` | `read_conversation_message` | `catalog` | `auto` | 已实现 |
-| `SearchKnowledgeTool` | `search_knowledge` | `full` | `auto` | v2 已实现 |
+| `SearchMaterialTool` | `search_materials` | `full` | `auto` | v2 已实现 |
 | `ListMaterialsTool` | `list_materials` | `full` | `auto` | v2 已实现 |
 | `ReadMaterialContextTool` | `read_material_context` | `catalog` | `auto` | v2 已实现 |
 | `ProjectToolCatalog` | `project_tool_catalog` | `full` | `auto` | 已实现 |
@@ -713,9 +713,9 @@ Output Schema：
 
 ### 8.1 设计目标与公共约束
 
-本地 RAG Tool 将已经实现的资料 Exact、FTS、Vector 混合检索接入 LLM Tool Loop。当前只检索导入资料；正文尚未进入同一索引，因此修改后的 `search_knowledge` v2 仍不接受无效的 `scope` 参数。正文索引实现后再评审是否扩展该 Tool 并提升版本。
+本地 RAG Tool 将已经实现的资料 Exact、FTS、Vector 混合检索接入 LLM Tool Loop。当前只检索导入资料；正文尚未进入同一索引，因此修改后的 `search_materials` v2 仍不接受无效的 `scope` 参数。正文索引实现后再评审是否扩展该 Tool 并提升版本。
 
-三个 RAG Tool 使用 v2 契约：`list_materials` 返回项目内唯一的 `title`；`search_knowledge` 使用可选 `title` 限定资料；`read_material_context` 使用同一搜索结果中的 `title + chunkId`。三个 Tool 均不向模型返回或接收 Source UUID，`sources.id` 仅在应用内部关联数据库和索引。
+三个 RAG Tool 使用 v2 契约：`list_materials` 返回项目内唯一的 `title`；`search_materials` 使用可选 `title` 限定资料；`read_material_context` 使用同一搜索结果中的 `title + chunkId`。三个 Tool 均不向模型返回或接收 Source UUID，`sources.id` 仅在应用内部关联数据库和索引。
 
 LLM 可见 JSON 优先保证小参数模型也能稳定理解：字段尽量少、命名直接、层次浅，不因为 CleoDoc 内部已经拥有某项诊断数据就默认返回。内部 `HybridRetrievalResult`、CLI Explain 和安全 Debug 可以保留完整运行诊断，但不得直接作为 Tool Result。
 
@@ -730,7 +730,7 @@ LLM 可见 JSON 优先保证小参数模型也能稳定理解：字段尽量少�
 
 Embedding 或 sqlite-vec 不可用时，CleoDoc 在内部降级为 Exact + FTS；只要文本检索成功就返回正常结果，不要求 LLM 理解降级机制。
 
-### 8.2 search_knowledge
+### 8.2 search_materials
 
 用途描述：
 
@@ -775,7 +775,7 @@ Output 字段：
 ```json
 {
   "ok": true,
-  "tool": { "name": "search_knowledge", "version": 2 },
+  "tool": { "name": "search_materials", "version": 2 },
   "data": {
     "queryLanguage": "en",
     "sourceLanguages": ["en"],
@@ -802,7 +802,7 @@ Output 字段：
 ```json
 {
   "ok": true,
-  "tool": { "name": "search_knowledge", "version": 2 },
+  "tool": { "name": "search_materials", "version": 2 },
   "data": {
     "queryLanguage": "zh",
     "sourceLanguages": ["en"],
@@ -820,7 +820,7 @@ Source 语言目前是资料级信息，不精确到每个 Chunk。Chunk 级语�
 
 用途描述：
 
-> 列出当前项目导入资料的唯一 title、格式、语言和索引状态。需要确认有哪些资料、资料属于什么格式、使用什么语言或者选择 `search_knowledge.title` 时调用。本 Tool 不读取资料正文。
+> 列出当前项目导入资料的唯一 title、格式、语言和索引状态。需要确认有哪些资料、资料属于什么格式、使用什么语言或者选择 `search_materials.title` 时调用。本 Tool 不读取资料正文。
 
 Input 字段：
 
@@ -877,14 +877,14 @@ Output 字段：
 
 用途描述：
 
-> 根据 `search_knowledge` 返回的 `title` 和 `chunkId`，读取目标 Chunk 以及有限的相邻 Chunk。两者必须来自同一搜索结果。只在搜索结果缺少必要前后文时调用。返回结果始终包含指定的目标 Chunk。
+> 根据 `search_materials` 返回的 `title` 和 `chunkId`，读取目标 Chunk 以及有限的相邻 Chunk。两者必须来自同一搜索结果。只在搜索结果缺少必要前后文时调用。返回结果始终包含指定的目标 Chunk。
 
 Input 字段：
 
 | 字段 | 类型 | 默认值/限制 |
 |---|---|---|
-| `title` | string | 必填；来自 `search_knowledge` 的同一结果项 |
-| `chunkId` | string | 必填；来自 `search_knowledge` 的同一结果项 |
+| `title` | string | 必填；来自 `search_materials` 的同一结果项 |
+| `chunkId` | string | 必填；来自 `search_materials` 的同一结果项 |
 | `before` | integer | 默认 1；0～3 |
 | `after` | integer | 默认 1；0～3 |
 
@@ -947,12 +947,12 @@ Output 字段：
 → LLM 调用 list_materials
 → 发现目标资料 languages = ["en"]
 → LLM 将问题改写为英文 query
-→ 调用 search_knowledge
+→ 调用 search_materials
 → 必要时调用 read_material_context
 → 使用证据以中文回答用户
 ```
 
-需要同时检索中文和英文资料时，模型分别调用两次 `search_knowledge`。v2 每次调用只接受一个 query，不增加多 Query 嵌套结构。
+需要同时检索中文和英文资料时，模型分别调用两次 `search_materials`。v2 每次调用只接受一个 query，不增加多 Query 嵌套结构。
 
 ### 8.7 持久化、压缩与代码边界
 
@@ -962,11 +962,11 @@ Session 压缩不得包含资料正文或 Chunk Content。允许的压缩投影�
 
 | Tool | 允许进入压缩的信息 |
 |---|---|
-| `search_knowledge` | Query 语言、结果数量、来源数量、语言警告 |
+| `search_materials` | Query 语言、结果数量、来源数量、语言警告 |
 | `list_materials` | 当前页资料数量、页码、总页数 |
 | `read_material_context` | 返回 Chunk 数量 |
 
-三个无执行状态的 Tool 位于 `packages/agent/src/tool/knowledge-tools.ts`。Tool 只持有稳定的 `KnowledgeToolService`，不持有 Project ID、Conversation ID 或 Session ID，也不直接访问 SQLite Repository。Service 负责资料列表、混合检索、相邻 Chunk 读取以及 title 到内部 Source ID 的项目内解析。
+三个无执行状态的 Tool 位于 `packages/agent/src/tool/material-tools.ts`。Tool 只持有稳定的 `MaterialService`，不持有 Project ID、Conversation ID 或 Session ID，也不直接访问 SQLite Repository。Service 负责资料列表、混合检索、相邻 Chunk 读取以及 title 到内部 Source ID 的项目内解析。
 
 ### 8.8 验收标准
 
@@ -1069,7 +1069,7 @@ Catalog v2 不在 Output 中重复返回模型刚刚提交的 `pageSize`。
       {
         "name": "list_materials",
         "version": 2,
-        "description": "列出当前项目导入资料。title 是供 search_knowledge 使用的项目内唯一资料名称；不读取资料正文。"
+        "description": "列出当前项目导入资料。title 是供 search_materials 使用的项目内唯一资料名称；不读取资料正文。"
       }
     ],
     "page": 1,
@@ -1243,7 +1243,7 @@ type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalChoice>;
 | `set_project_instructions` | 操作、更新时间、更新后字符数 |
 | `search_conversation_history` | 命中数量 |
 | `read_conversation_message` | 读取字符数、是否截断 |
-| `search_knowledge` | Query 语言、结果数量、来源数量、语言警告 |
+| `search_materials` | Query 语言、结果数量、来源数量、语言警告 |
 | `list_materials` | 当前页资料数量、页码、总页数 |
 | `read_material_context` | 返回 Chunk 数量 |
 | `project_tool_catalog` 的 `list/get` | `null` |
@@ -1269,7 +1269,7 @@ type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalChoice>;
 | `HISTORY_UNAVAILABLE` | 历史 Tool | 使用累计摘要继续，或结束查询 |
 | `MATERIAL_NOT_FOUND` | RAG 搜索/上下文读取 | 调用 `list_materials` 重新选择资料 |
 | `MATERIAL_NOT_INDEXED` | RAG 搜索/上下文读取 | 等待索引完成或要求用户重建索引 |
-| `KNOWLEDGE_CHUNK_NOT_FOUND` | RAG 上下文读取 | 重新调用 `search_knowledge` |
+| `MATERIAL_CHUNK_NOT_FOUND` | RAG 上下文读取 | 重新调用 `search_materials` |
 | `CHUNK_SOURCE_MISMATCH` | RAG 上下文读取 | 使用同一搜索结果中的 `title + chunkId` |
 | `TOOL_EXECUTION_FAILED` | 意外内部故障 | 不自动重试有副作用 Tool，向用户报告 |
 
@@ -1426,13 +1426,13 @@ classDiagram
     class DocumentToolGroup
     class ProjectInstructionsToolGroup
     class ConversationHistoryToolGroup
-    class KnowledgeToolGroup
+    class MaterialToolGroup
 
     ProjectToolCatalog ..|> Tool
     ProjectToolCatalog o-- DocumentToolGroup
     ProjectToolCatalog o-- ProjectInstructionsToolGroup
     ProjectToolCatalog o-- ConversationHistoryToolGroup
-    ProjectToolCatalog o-- KnowledgeToolGroup
+    ProjectToolCatalog o-- MaterialToolGroup
     ProjectToolRuntime --> ProjectToolCatalog : shared catalog
     ProjectToolRuntime --> ToolExecutionContext : injects
     ProjectToolRuntime --> Tool : executes
@@ -1456,7 +1456,7 @@ classDiagram
 - `loadedToolVersions` 按精确 `name + version` 恢复，版本变化后必须重新通过 Catalog `get` 加载。
 - OpenAI-compatible 的 Function Tool 协议没有独立版本字段，完整定义继续把版本加入描述；Tool Result 与 ModelCall 记录保留独立整数版本。
 - SQLite 中的文档 Hash 和项目指令 Revision 不进入 LLM 可见 Tool Result。
-- `write_draft` 仍未进入实现范围。三个 RAG Tool 已通过 `KnowledgeToolService` 接入 `ProjectToolCatalog` 和 Tool Loop；Service 由 CLI Chat 生命周期创建一次并注入 `ChatService`，Tool 本身不持有 Project 或 Conversation 状态。
+- `write_draft` 仍未进入实现范围。三个 RAG Tool 已通过 `MaterialService` 接入 `ProjectToolCatalog` 和 Tool Loop；Service 由 CLI Chat 生命周期创建一次并注入 `ChatService`，Tool 本身不持有 Project 或 Conversation 状态。
 - RAG Tool 结果继续作为普通 Tool Result Message 持久化；普通检索 Query、候选、排除项和排序诊断不写数据库。压缩时只保留语言、数量、页码等必要状态，不保留 Query、证据正文、Source 或 Chunk ID。
 
 ## 16. 设计依据

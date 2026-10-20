@@ -76,7 +76,7 @@ export class SqliteVectorIndex implements VectorIndex {
              FROM chunk_embeddings ce
              JOIN embedding_models em
                ON em.embedding_model_rowid = ce.embedding_model_rowid
-             JOIN knowledge_chunks kc ON kc.chunk_rowid = ce.chunk_rowid
+             JOIN material_chunks kc ON kc.chunk_rowid = ce.chunk_rowid
              JOIN sources s ON s.id = kc.source_id
              WHERE s.project_id = ? AND s.source_type = ?
                AND s.index_status = 'ready'
@@ -135,7 +135,7 @@ function findExpectedDimensions(
        FROM chunk_embeddings ce
        JOIN embedding_models em
          ON em.embedding_model_rowid = ce.embedding_model_rowid
-       JOIN knowledge_chunks kc ON kc.chunk_rowid = ce.chunk_rowid
+       JOIN material_chunks kc ON kc.chunk_rowid = ce.chunk_rowid
        JOIN sources s ON s.id = kc.source_id
        WHERE s.project_id = ? AND s.source_type = ?
          AND s.index_status = 'ready'

@@ -1,4 +1,4 @@
-import { AppError, type KnowledgeSourceLanguage } from "../../contracts/src/index.js";
+import { AppError, type MaterialSourceLanguage } from "../../contracts/src/index.js";
 import type { DatabaseSync } from "node:sqlite";
 import { assertFloat32Vector, encodeFloat32LittleEndian } from "./float32-vector.js";
 import type { ProjectDatabase } from "./project-database.js";
@@ -62,7 +62,7 @@ export class ChunkEmbeddingRepository {
 
   listPending(
     projectId: string,
-    language: KnowledgeSourceLanguage,
+    language: MaterialSourceLanguage,
     model: EmbeddingModelIdentity,
   ): PendingChunkEmbeddingSet {
     const rows = this.projectDatabase.read(
@@ -74,7 +74,7 @@ export class ChunkEmbeddingRepository {
                     s.content_hash AS source_content_hash,
                     s.chunking_config_json,
                     ce.content_hash AS embedding_content_hash
-             FROM knowledge_chunks kc
+             FROM material_chunks kc
              JOIN sources s ON s.id = kc.source_id
              LEFT JOIN embedding_models em
                ON em.model_name = ? AND em.revision = ?
@@ -102,7 +102,7 @@ export class ChunkEmbeddingRepository {
 
   listCoverage(
     projectId: string,
-    language: KnowledgeSourceLanguage,
+    language: MaterialSourceLanguage,
     model: EmbeddingModelIdentity,
   ): readonly SourceEmbeddingCoverage[] {
     return this.projectDatabase.read((database) =>
@@ -112,7 +112,7 @@ export class ChunkEmbeddingRepository {
                   SUM(CASE WHEN ce.content_hash = kc.content_hash THEN 1 ELSE 0 END)
                     AS embedded_chunks
            FROM sources s
-           LEFT JOIN knowledge_chunks kc ON kc.source_id = s.id
+           LEFT JOIN material_chunks kc ON kc.source_id = s.id
            LEFT JOIN embedding_models em
              ON em.model_name = ? AND em.revision = ?
            LEFT JOIN chunk_embeddings ce
@@ -135,7 +135,7 @@ export class ChunkEmbeddingRepository {
 
   async writeBatch(
     projectId: string,
-    language: KnowledgeSourceLanguage,
+    language: MaterialSourceLanguage,
     model: EmbeddingModelIdentity,
     writes: readonly ChunkEmbeddingWrite[],
   ): Promise<ChunkEmbeddingWriteResult> {
@@ -150,7 +150,7 @@ export class ChunkEmbeddingRepository {
                 s.chunking_config_json,
                 json_extract(s.languages_json, '$[0]') AS primary_language,
                 s.index_status
-         FROM knowledge_chunks kc
+         FROM material_chunks kc
          JOIN sources s ON s.id = kc.source_id
          WHERE kc.chunk_id = ? AND kc.source_id = ?`,
       );
@@ -209,7 +209,7 @@ function mapPendingChunk(row: CandidateRow, chunkingConfigJson: string): Pending
 function isCurrent(
   current: CurrentChunkRow | undefined,
   projectId: string,
-  language: KnowledgeSourceLanguage,
+  language: MaterialSourceLanguage,
   snapshot: PendingChunkEmbedding,
 ): current is CurrentChunkRow {
   return (

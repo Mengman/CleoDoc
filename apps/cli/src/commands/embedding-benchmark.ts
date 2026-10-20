@@ -6,7 +6,7 @@ import { performance } from "node:perf_hooks";
 
 import {
   ChunkEmbeddingRepository,
-  KnowledgeChunkRepository,
+  MaterialChunkRepository,
   ProjectDatabase,
   SqliteVectorIndex,
 } from "../../../../packages/database/src/index.js";
@@ -91,7 +91,7 @@ export async function runEmbeddingBenchmark(options: EmbeddingBenchmarkOptions):
     );
 
     const vectorIndex = SqliteVectorIndex.open(database);
-    const chunks = new KnowledgeChunkRepository(database);
+    const chunks = new MaterialChunkRepository(database);
     const searchDurations: number[] = [];
     const hybridSearchDurations: number[] = [];
     let vectorRecalledAt1 = 0;
@@ -283,7 +283,7 @@ async function seedBenchmarkIndex(
   results: ReadonlyMap<string, EmbeddingResult>,
   copiesPerDocument: number,
 ): Promise<void> {
-  const chunks = new KnowledgeChunkRepository(database);
+  const chunks = new MaterialChunkRepository(database);
   const embeddings = new ChunkEmbeddingRepository(database);
   const now = new Date().toISOString();
   for (const document of documents) {

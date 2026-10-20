@@ -1,4 +1,20 @@
 import { z } from "zod";
+import {
+  operationErrorSchema as desktopOperationErrorSchema,
+  materialImportTaskSchema,
+  type MaterialImportProgressEvent,
+} from "../../../../packages/contracts/src/index.js";
+export {
+  operationErrorSchema as desktopOperationErrorSchema,
+  materialImportProgressEventSchema,
+  materialImportTaskSchema,
+  materialImportTaskStageSchema,
+  materialImportTaskStatusSchema,
+  type MaterialImportProgressEvent,
+  type MaterialImportTask,
+  type MaterialImportTaskStage,
+  type MaterialImportTaskStatus,
+} from "../../../../packages/contracts/src/index.js";
 
 export const desktopChannels = {
   getRuntimeInfo: "desktop:get-runtime-info",
@@ -83,13 +99,6 @@ export const desktopProjectStateSchema = z.discriminatedUnion("status", [
     })
     .strict(),
 ]);
-
-export const desktopOperationErrorSchema = z
-  .object({
-    code: z.string().min(1),
-    message: z.string().min(1),
-  })
-  .strict();
 
 export const desktopThemeSettingsResultSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("success"), settings: desktopThemeSettingsSchema }).strict(),
@@ -204,24 +213,6 @@ export const materialDeleteResultSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
 ]);
 
-/** Stage name shown by the import history row; carries no counters because the panel shows state only. */
-export const materialImportTaskStageSchema = z.enum(["sync", "extract", "chunk", "embed"]);
-export const materialImportTaskStatusSchema = z.enum(["running", "succeeded", "failed", "cleaned"]);
-
-export const materialImportTaskSchema = z
-  .object({
-    taskId: z.uuid(),
-    fileName: z.string().trim().min(1).max(260),
-    sourceId: z.string().trim().min(1).max(200).nullable(),
-    stage: materialImportTaskStageSchema.nullable(),
-    status: materialImportTaskStatusSchema,
-    requiresCleanup: z.boolean(),
-    error: desktopOperationErrorSchema.nullable(),
-    startedAt: z.iso.datetime(),
-    finishedAt: z.iso.datetime().nullable(),
-  })
-  .strict();
-
 export const materialImportHistoryResultSchema = z.discriminatedUnion("outcome", [
   z
     .object({
@@ -231,15 +222,6 @@ export const materialImportHistoryResultSchema = z.discriminatedUnion("outcome",
     .strict(),
   z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
 ]);
-
-/** Whole-history snapshot so a late-mounted panel or a window reload cannot miss a stage. */
-export const materialImportProgressEventSchema = z
-  .object({
-    kind: z.literal("material-import"),
-    projectId: z.string().trim().min(1).max(200),
-    tasks: z.array(materialImportTaskSchema).max(50),
-  })
-  .strict();
 
 export const cleanupMaterialImportInputSchema = z.object({ taskId: z.uuid() }).strict();
 
@@ -416,11 +398,7 @@ export type MaterialImportResult = z.infer<typeof materialImportResultSchema>;
 export type RenameDesktopMaterialInput = z.infer<typeof renameDesktopMaterialInputSchema>;
 export type MaterialRenameResult = z.infer<typeof materialRenameResultSchema>;
 export type MaterialDeleteResult = z.infer<typeof materialDeleteResultSchema>;
-export type MaterialImportTaskStage = z.infer<typeof materialImportTaskStageSchema>;
-export type MaterialImportTaskStatus = z.infer<typeof materialImportTaskStatusSchema>;
-export type MaterialImportTask = z.infer<typeof materialImportTaskSchema>;
 export type MaterialImportHistoryResult = z.infer<typeof materialImportHistoryResultSchema>;
-export type MaterialImportProgressEvent = z.infer<typeof materialImportProgressEventSchema>;
 export type CleanupMaterialImportInput = z.infer<typeof cleanupMaterialImportInputSchema>;
 export type CleanupMaterialImportResult = z.infer<typeof cleanupMaterialImportResultSchema>;
 export type ShowWindowMenuInput = z.infer<typeof showWindowMenuInputSchema>;

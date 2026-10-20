@@ -1,4 +1,4 @@
-import type { KnowledgeSource } from "../../contracts/src/index.js";
+import type { MaterialSource } from "../../contracts/src/index.js";
 import { AppError } from "../../contracts/src/index.js";
 import type { ProjectDatabase } from "./project-database.js";
 
@@ -6,8 +6,8 @@ interface SourceRow {
   id: string;
   project_id: string;
   source_type: "material";
-  origin: KnowledgeSource["origin"];
-  format: KnowledgeSource["format"];
+  origin: MaterialSource["origin"];
+  format: MaterialSource["format"];
   title: string;
   original_file_name: string | null;
   languages_json: string;
@@ -21,7 +21,7 @@ interface SourceRow {
 export class MaterialRepository {
   constructor(private readonly projectDatabase: ProjectDatabase) {}
 
-  list(): KnowledgeSource[] {
+  list(): MaterialSource[] {
     const rows = this.projectDatabase.read(
       (database) =>
         database
@@ -31,7 +31,7 @@ export class MaterialRepository {
     return rows.map(mapSource);
   }
 
-  get(id: string): KnowledgeSource | null {
+  get(id: string): MaterialSource | null {
     const row = this.projectDatabase.read(
       (database) =>
         database
@@ -41,7 +41,7 @@ export class MaterialRepository {
     return row === undefined ? null : mapSource(row);
   }
 
-  findByContentHash(contentHash: string): KnowledgeSource | null {
+  findByContentHash(contentHash: string): MaterialSource | null {
     const row = this.projectDatabase.read(
       (database) =>
         database
@@ -51,7 +51,7 @@ export class MaterialRepository {
     return row === undefined ? null : mapSource(row);
   }
 
-  findByTitle(title: string): KnowledgeSource | null {
+  findByTitle(title: string): MaterialSource | null {
     const row = this.projectDatabase.read(
       (database) =>
         database
@@ -61,7 +61,7 @@ export class MaterialRepository {
     return row === undefined ? null : mapSource(row);
   }
 
-  async upsert(source: KnowledgeSource): Promise<void> {
+  async upsert(source: MaterialSource): Promise<void> {
     await this.projectDatabase.write((database) => {
       database
         .prepare(
@@ -120,7 +120,7 @@ export class MaterialRepository {
     });
   }
 
-  async synchronize(sources: readonly KnowledgeSource[]): Promise<void> {
+  async synchronize(sources: readonly MaterialSource[]): Promise<void> {
     await this.projectDatabase.transaction((database) => {
       const ids = new Set(sources.map((source) => source.id));
       const existing = database
@@ -193,7 +193,7 @@ export class MaterialRepository {
   }
 }
 
-function mapSource(row: SourceRow): KnowledgeSource {
+function mapSource(row: SourceRow): MaterialSource {
   const languages = parseStringArray(row.languages_json, "资料语言投影格式无效。");
   if (
     languages.length < 1 ||
@@ -212,7 +212,7 @@ function mapSource(row: SourceRow): KnowledgeSource {
     format: row.format,
     title: row.title,
     originalFileName: row.original_file_name,
-    languages: languages as KnowledgeSource["languages"],
+    languages: languages as MaterialSource["languages"],
     relativePath: row.relative_path,
     contentHash: row.content_hash,
     size: Number(row.size),

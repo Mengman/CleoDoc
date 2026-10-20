@@ -18,6 +18,7 @@ TXT/Markdown 如何解析为临时 CDM、如何丢弃样式并生成纯文本 Ch
 - cdm 是不依赖 Project、Database、RAG、Agent、Electron、DOM 或 TipTap 的叶子协议包。
 - Document Ingestion 依赖 CDM 和注入的 Tokenizer，输出纯文本 ChunkDraft，不访问 SQLite 或 node-llama-cpp。
 - RAG Core 从纯文本 Chunk 开始，不解析或持久化 CDM。业务通过资料/检索用例使用 RAG，Agent 不直接获得 Repository；当前服务与 pi 目标用例归属分别见技术架构和迁移方案。
+- M1 后，资料导入、删除及检索用例位于 project；material 保留资料规则、Tokenizer、索引和存储适配能力，经 MaterialCapabilities 注入业务服务。Desktop 与旧 Agent 工具使用同一套 project 服务。
 - 检索先按项目、资料类型和访问范围过滤，融合全文与向量结果后去重，并在证据预算内组装仅含最终采用证据的 RetrievalContext。
 - 原设计提出全文与向量并行召回；当前代码顺序执行 Exact、FTS 和 Embedding/Vector，详见[技术架构第 7 节](./TECHNICAL_ARCHITECTURE.md#7-资料文档协议与本地-rag)。并行是设计目标，不是当前实现结论，本次文档整理不修改执行顺序。
 - 本地 GGUF 同时负责 Tokenize 和向量推理；归一化 Float32Array 以 Little-Endian BLOB 保存，sqlite-vec 通过可替换 VectorIndex 适配执行精确余弦检索。v0.1 不创建 vec0、不实现 ANN、不引入独立向量数据库。
@@ -41,10 +42,10 @@ CleoDoc 的 RAG 面向单机桌面应用以及未来可能的移动端、嵌入�
 当前设计确认以下决策：
 
 1. **导入资料的原始文件是最高权威来源。** 临时 CDM 可以在 Chunk 入库后删除，RAG 和引用回溯不能依赖临时 CDM 或其 Node ID。
-2. **Chunk 是纯文本数据库投影。** `knowledge_chunks.content` 不保存 CDM、Markdown、标题路径或格式信息。
+2. **Chunk 是纯文本数据库投影。** `material_chunks.content` 不保存 CDM、Markdown、标题路径或格式信息。
 3. **Chunk 直接回溯原件。** `source_id` 关联 Source，`start_offset` 与 `end_offset` 定位当前 TXT/Markdown 的连续原文字节范围。
 4. **不为每个 Chunk 创建文件。** 正式 Chunk 正文和定位字段直接保存在 SQLite；当前 `.cleo/derived/chunks/<source-id>.chunks.json` 只是按 Source 汇总的临时检查产物，不是 RAG 存储层。
-5. **FTS5 与 Chunk 使用 External Content 模式。** FTS 索引通过整数 `rowid` 引用 `knowledge_chunks`，不另存一份业务正文。
+5. **FTS5 与 Chunk 使用 External Content 模式。** FTS 索引通过整数 `rowid` 引用 `material_chunks`，不另存一份业务正文。
 6. **Embedding 与 Chunk 分表。** 一个 Chunk 可以针对不同模型生成不同向量；但切片长度由当前模型的 Tokenizer 决定，模型、Tokenizer 或输入上限变化时可能需要重新切片。
 7. **v0.1 使用 sqlite-vec 的稳定基础函数。** 向量以 Float32 Little-Endian BLOB 保存在普通 SQLite 表中，经元数据过滤后由 `vec_distance_cosine()` 执行精确余弦检索。
 8. **v0.1 不创建 `vec0`，也不实现 ANN。** `sqlite-vec` 只能位于 `VectorIndex` SQLite Adapter 后面，不能渗透到领域类型和事实文件；SQLite vec1 继续保持观察。
@@ -59,7 +60,7 @@ flowchart TD
     PARSER --> LANGUAGE["正文块语言检测"]
     LANGUAGE --> MODEL["选择 Embedding 模型与 Tokenizer"]
     MODEL --> CHUNKER["Token 上限下的结构切片"]
-    CHUNKER --> CHUNKS["SQLite knowledge_chunks"]
+    CHUNKER --> CHUNKS["SQLite material_chunks"]
     CHUNKS --> FTS["SQLite FTS5"]
     CHUNKS --> EMBEDDER["本地 Embedding Worker"]
     EMBEDDER --> VECTORS["SQLite chunk_embeddings"]
@@ -76,8 +77,8 @@ flowchart TD
 | 导入或现存 Markdown/TXT | `materials/` 等项目目录 | 原始事实源 | 否 |
 | 导入资料的临时 CDM XML | `.cleo/derived/documents/<source-id>.cdm.xml`（开发期暂定） | 可选解析 Debug 产物 | 是 |
 | 导入资料的临时切片预览 | `.cleo/derived/chunks/<source-id>.chunks.json`（开发期暂定） | 按 Source 汇总的可选 Debug 产物 | 是 |
-| Chunk 正文和定位信息 | SQLite `knowledge_chunks` | 检索投影 | 是 |
-| FTS5 倒排索引 | SQLite `knowledge_chunk_fts*` | 查询索引 | 是 |
+| Chunk 正文和定位信息 | SQLite `material_chunks` | 检索投影 | 是 |
+| FTS5 倒排索引 | SQLite `material_chunk_fts*` | 查询索引 | 是 |
 | Embedding | SQLite `chunk_embeddings` | 模型派生物 | 是 |
 | 向量虚拟表或 ANN 索引 | SQLite 扩展表 | 可选加速索引 | 是 |
 
@@ -88,7 +89,7 @@ flowchart TD
 资料解析先生成临时 CDM 和规范化纯文本；资料导入在保存 Source 元数据前根据 CDM 正文块完成语言检测，根据主语言选择 Embedding 模型，并用该模型 Tokenizer 完成 Token 长度校验和切片。切片实现仍位于 Document Ingestion，但只依赖注入的 Tokenizer 接口，不直接依赖 `node-llama-cpp`。最终写入 RAG 的 Chunk 类型为：
 
 ```ts
-interface KnowledgeChunk {
+interface MaterialChunk {
   chunkId: string;
   sourceId: string;
   ordinal: number;
@@ -104,7 +105,7 @@ interface KnowledgeChunk {
 
 - `content` 只能是规范化纯文本，不含 CDM、XML、Markdown 或标题路径。
 - `startOffset`、`endOffset` 是项目内规范化 UTF-8 TXT/Markdown 资料副本的连续字节范围。
-- Source 文件 Hash 保存在现有 `sources` 表；`KnowledgeChunk.contentHash` 只校验当前 Chunk 的纯文本，两者语义不同。
+- Source 文件 Hash 保存在现有 `sources` 表；`MaterialChunk.contentHash` 只校验当前 Chunk 的纯文本，两者语义不同。
 - 临时 CDM 和 Node ID 不进入 RAG 公共类型，也不参与长期引用回溯。
 - `chunk_rowid` 可以在数据库内部关联 FTS 和向量，但不能出现在 Tool Result 或 CDM 中。
 
@@ -112,7 +113,7 @@ Chunk 是 FTS、Embedding、混合召回和 LLM 证据包的候选单元。它�
 
 ### 4.1 资料语言
 
-`KnowledgeSource` 使用语言列表而不是单值：
+`MaterialSource` 使用语言列表而不是单值：
 
 ```ts
 languages: Array<"zh" | "en">;
@@ -166,7 +167,7 @@ countDocumentTokens(chunk.content) <= tokenizer.maxInputTokens
 
 原有 Baseline 结构规则保持不变：同一章节内的小块贪心向上合并；超长块先确定不超过 Token 上限的最远位置，再在其前方由 `splitSearchWindowRatio` 指定的区域内向前寻找句子、次级标点或空白边界。合并后的完整文本必须重新 Tokenize，不能把两个片段的 Token 数直接相加。
 
-当前切片器身份为 `structural-baseline-v1`。字符数只保留在开发期切片预览中供人工检查；通用 `token_count` 不写入 `knowledge_chunks`，因为它依赖具体模型。有效 `chunking_config_json` 必须包含 Tokenizer/模型 Revision、最大输入 Token 和切片参数，任一项变化都使当前 Chunk 索引过期。
+当前切片器身份为 `structural-baseline-v1`。字符数只保留在开发期切片预览中供人工检查；通用 `token_count` 不写入 `material_chunks`，因为它依赖具体模型。有效 `chunking_config_json` 必须包含 Tokenizer/模型 Revision、最大输入 Token 和切片参数，任一项变化都使当前 Chunk 索引过期。
 
 ## 5. Chunk 身份与引用边界
 
@@ -191,7 +192,7 @@ countDocumentTokens(chunk.content) <= tokenizer.maxInputTokens
 Source 和 Chunk 的完整字段说明以[数据库设计](./DATABASE_DESIGN.md)为准。RAG 依赖的最小 Chunk 关系为：
 
 ```sql
-CREATE TABLE knowledge_chunks (
+CREATE TABLE material_chunks (
   chunk_rowid     INTEGER PRIMARY KEY,
   chunk_id        TEXT NOT NULL UNIQUE,
   source_id       TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
@@ -210,15 +211,15 @@ CREATE TABLE knowledge_chunks (
 ### 6.2 External Content FTS
 
 ```sql
-CREATE VIRTUAL TABLE knowledge_chunk_fts USING fts5(
+CREATE VIRTUAL TABLE material_chunk_fts USING fts5(
   content,
-  content = 'knowledge_chunks',
+  content = 'material_chunks',
   content_rowid = 'chunk_rowid',
   tokenize = 'trigram'
 );
 ```
 
-这里的 External Content 指 FTS5 从同一个 SQLite 数据库中的 `knowledge_chunks` 读取正文，不是引用文件系统里的 Chunk 文件。FTS5 的 `*_data`、`*_idx`、`*_docsize` 和 `*_config` 仍会存在，它们是倒排索引的内部影子表，不是重复的业务表。
+这里的 External Content 指 FTS5 从同一个 SQLite 数据库中的 `material_chunks` 读取正文，不是引用文件系统里的 Chunk 文件。FTS5 的 `*_data`、`*_idx`、`*_docsize` 和 `*_config` 仍会存在，它们是倒排索引的内部影子表，不是重复的业务表。
 
 写入、更新和删除必须通过同一个 Repository 事务同时维护内容表与 FTS。FTS 校验失败时可以执行 `rebuild`，不能反向用 FTS 内容恢复事实源。
 
@@ -255,7 +256,7 @@ CREATE TABLE chunk_embeddings (
   FOREIGN KEY (embedding_model_rowid)
     REFERENCES embedding_models(embedding_model_rowid) ON DELETE CASCADE,
   FOREIGN KEY (chunk_rowid)
-    REFERENCES knowledge_chunks(chunk_rowid) ON DELETE CASCADE
+    REFERENCES material_chunks(chunk_rowid) ON DELETE CASCADE
 );
 
 CREATE INDEX chunk_embeddings_chunk_rowid
@@ -264,7 +265,7 @@ CREATE INDEX chunk_embeddings_chunk_rowid
 
 `(model_name, revision)` 是模型的自然唯一身份；同名模型升级后登记新的 Revision，不覆盖旧向量。`embedding_model_rowid` 只是 SQLite 内部整数关联键，不进入配置、CLI、日志或 RAG 公共接口。运行时 `modelId` 可继续用于诊断和 Worker 命名，但不写入模型表。模型表不保存 `model_hash`、维度、距离算法或推理运行参数。向量维度由 `length(embedding) / 4` 或 `vec_length(embedding)` 得到，同一模型行号下的维度一致性由 Repository 校验。
 
-向量由 `node-llama-cpp` 在 Worker 中运行本地 GGUF 模型生成，以无头部的 IEEE 754 Float32 Little-Endian 连续 BLOB 保存，不使用 JSON 数组。v0.1 中文模型为 `BAAI/bge-small-zh-v1.5`，英文模型为 `BAAI/bge-small-en-v1.5`；具体 Revision 由 `embedding_models` 登记。`knowledge_chunks.content_hash` 记录当前 Chunk 纯文本 Hash，`chunk_embeddings.content_hash` 记录生成该向量时的 Hash；两者不一致时向量过期。原始空间约为 `Chunk 数量 × 维度 × 4 字节`，尚未包含 SQLite 页、索引和元数据开销。
+向量由 `node-llama-cpp` 在 Worker 中运行本地 GGUF 模型生成，以无头部的 IEEE 754 Float32 Little-Endian 连续 BLOB 保存，不使用 JSON 数组。v0.1 中文模型为 `BAAI/bge-small-zh-v1.5`，英文模型为 `BAAI/bge-small-en-v1.5`；具体 Revision 由 `embedding_models` 登记。`material_chunks.content_hash` 记录当前 Chunk 纯文本 Hash，`chunk_embeddings.content_hash` 记录生成该向量时的 Hash；两者不一致时向量过期。原始空间约为 `Chunk 数量 × 维度 × 4 字节`，尚未包含 SQLite 页、索引和元数据开销。
 
 写入时，Little-Endian 平台将 `Float32Array` 的有效内存范围映射为 `Uint8Array`，绑定到 `vec_f32(?)` 进行格式校验后保存。实现必须在边界确认本机字节序，非 Little-Endian 平台显式转换。Query Embedding 使用同一协议作为查询参数，不写入数据库。
 
@@ -273,7 +274,7 @@ CREATE INDEX chunk_embeddings_chunk_rowid
 v0.1 采用可解释、容易验证的精确搜索：
 
 1. SQLite 按当前项目、资料类型、访问范围和 Source 状态过滤候选。
-2. 通过当前模型的 `model_name + revision` 解析内部 `embedding_model_rowid`，只选择该模型且 `chunk_embeddings.content_hash = knowledge_chunks.content_hash` 的向量。
+2. 通过当前模型的 `model_name + revision` 解析内部 `embedding_model_rowid`，只选择该模型且 `chunk_embeddings.content_hash = material_chunks.content_hash` 的向量。
 3. SQLite 使用 `vec_distance_cosine(embedding, vec_f32(?))` 计算精确余弦距离并返回 Top-K，距离越小越相似。
 4. 与 FTS 结果融合后再读取需要展示和发送给模型的正文。
 
@@ -380,7 +381,7 @@ Chunk 引用的回溯链路为：
 
 ```text
 <reference source + chunk_id>
-→ knowledge_chunks
+→ material_chunks
 → sources
 → 校验当前原始文件 SHA-256
 → [start_offset, end_offset)
@@ -428,7 +429,7 @@ CleoDoc 自动检查 Source、Chunk、归属关系、项目范围和原始文件
 - 检测符合长度下限的 `<p>` 与 `<blockquote>` 正文块语言，并以 `languages` 列表保存；当前按主要语言选择中文或英文 GGUF 模型。
 - 使用 Embedding 模型自身的 Tokenizer 实现确定性 Baseline Chunk：超长块在 Token 上限前向前寻找自然边界，同一标题区域内的小块按 Token 上限贪心向前合并，并保留连续原文字节范围。
 - 使用 `node-llama-cpp` 加载 GGUF，并以同一模型完成 Tokenize 与 Embedding。
-- 实现 `knowledge_chunks.content_hash`、`embedding_models`、`chunk_embeddings`、Float32 Little-Endian BLOB，以及基于 sqlite-vec 的精确余弦检索。
+- 实现 `material_chunks.content_hash`、`embedding_models`、`chunk_embeddings`、Float32 Little-Endian BLOB，以及基于 sqlite-vec 的精确余弦检索。
 - 使用 FTS 与向量的混合召回、内存 `RetrievalContext`，并通过三个 RAG Tool 提供资料列表、混合检索和相邻 Chunk 精读。Application Service 与 Tool v2 使用项目内唯一 title 选择资料并在内部解析为 `sources.id`；LLM 可见 JSON 不包含 Source UUID。
 - 数据库内部通过 `sources.id + chunk_id` 校验归属并回溯 TXT/Markdown 原文；内部 Source UUID 不对 LLM 公开。
 - 使用 sqlite-vec 的稳定基础函数，不创建 `vec0`，不引入 vec1，不实现 ANN。

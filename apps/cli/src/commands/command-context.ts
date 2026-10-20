@@ -1,4 +1,5 @@
 import type { ReadStream, WriteStream } from "node:tty";
+import type { ProjectDatabase } from "../../../../packages/database/src/index.js";
 
 import type { AppStateService } from "../../../../packages/config/src/index.js";
 import { AppError } from "../../../../packages/contracts/src/index.js";
@@ -6,7 +7,7 @@ import { ProjectService } from "../../../../packages/project/src/index.js";
 
 export interface CliCommandContext {
   readonly appState: AppStateService;
-  readonly projectService: ProjectService;
+  readonly projectService: ProjectService<ProjectDatabase>;
   readonly input: ReadStream;
   readonly output: WriteStream;
 }

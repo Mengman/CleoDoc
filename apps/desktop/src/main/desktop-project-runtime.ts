@@ -1,21 +1,26 @@
-import { randomUUID } from "node:crypto";
 import path from "node:path";
 
-import { AppStateService } from "../../../../packages/config/src/index.js";
 import {
   ChatService,
   ConversationHistoryService,
   type ChatServiceOptions,
 } from "../../../../packages/agent/src/index.js";
+import { AppStateService } from "../../../../packages/config/src/index.js";
 import {
   AppError,
   asAppError,
   type ModelMessageSender,
 } from "../../../../packages/contracts/src/index.js";
-import type { ProjectDatabase } from "../../../../packages/database/src/index.js";
-import { MaterialService } from "../../../../packages/knowledge/src/material-service.js";
-import type { MaterialServiceOptions } from "../../../../packages/knowledge/src/material-types.js";
-import { DocumentService, ProjectService } from "../../../../packages/project/src/index.js";
+import { ProjectDatabase } from "../../../../packages/database/src/index.js";
+import { createMaterialCapabilities } from "../../../../packages/material/src/index.js";
+import type { MaterialServiceOptions } from "../../../../packages/material/src/material-types.js";
+import {
+  type ProjectRuntime,
+  ProjectService,
+  type MaterialImportWithIndexResult,
+  type ProjectTask,
+  type ProjectTaskContext,
+} from "../../../../packages/project/src/index.js";
 import {
   desktopProjectStateSchema,
   type DesktopProjectState,
@@ -23,20 +28,9 @@ import {
   type MaterialImportProgressEvent,
   type MaterialImportTask,
 } from "../shared/desktop-api.js";
-import { DesktopMaterialImportTracker } from "./desktop-material-import-tracker.js";
 
-export interface DesktopProjectTaskContext {
-  readonly projectId: string;
-  readonly projectRoot: string;
-  readonly database: ProjectDatabase;
-  readonly signal: AbortSignal;
-}
-
-export interface DesktopProjectTask<T> {
-  readonly id: string;
-  readonly promise: Promise<T>;
-  readonly cancel: () => void;
-}
+export type DesktopProjectTaskContext = ProjectTaskContext;
+export type DesktopProjectTask<T> = ProjectTask<T>;
 
 export interface DesktopProjectChatContext {
   readonly projectId: string;
@@ -45,22 +39,17 @@ export interface DesktopProjectChatContext {
   readonly conversations: Pick<ConversationHistoryService, "getConversation" | "getRecentHistory">;
 }
 
-export interface DesktopMaterialImportTaskResult {
-  readonly imported: Awaited<ReturnType<MaterialService["addFile"]>>;
-  readonly embeddingFailure: { readonly code: string; readonly message: string } | null;
-}
+export type DesktopMaterialImportTaskResult = MaterialImportWithIndexResult;
 
-interface ActiveProject {
-  readonly projectService: ProjectService;
-  readonly materials: MaterialService;
-  readonly documents: DocumentService;
+interface DesktopProjectServices {
   readonly documentCount: number;
-  readonly controller: AbortController;
-  readonly tasks: Map<string, Promise<unknown>>;
   readonly conversations: ConversationHistoryService;
   readonly chat: ChatService;
-  readonly stopManuscriptWatcher: () => void;
+  readonly watcherError?: unknown;
+  close(): Promise<void>;
 }
+
+type ActiveProject = ProjectRuntime<ProjectDatabase, DesktopProjectServices>;
 
 export interface DesktopProjectRuntimeOptions {
   readonly busyTimeoutMs: number;
@@ -72,14 +61,28 @@ export interface DesktopProjectRuntimeOptions {
 
 export class DesktopProjectRuntime {
   private readonly appStateService: AppStateService;
-  private activeProject: ActiveProject | undefined;
-  private operationTail: Promise<void> = Promise.resolve();
-  readonly materialImports = new DesktopMaterialImportTracker();
+  private readonly projectService: ProjectService<ProjectDatabase, DesktopProjectServices>;
+  private materialImportListener: ((event: MaterialImportProgressEvent) => void) | undefined;
   private manuscriptDocumentsChangedListener:
     ((event: ManuscriptDocumentsChangedEvent) => void) | undefined;
 
   constructor(private readonly options: DesktopProjectRuntimeOptions) {
+    // Inject technical adapters and window-state persistence into the project lifecycle.
     this.appStateService = options.appStateService ?? new AppStateService();
+    this.projectService = new ProjectService({
+      openDatabase: (root) => ProjectDatabase.open(root, { busyTimeoutMs: options.busyTimeoutMs }),
+      materials: options.materials,
+      createMaterialCapabilities: (project, database) =>
+        createMaterialCapabilities(project, database, options.materials),
+      openServices: (runtime) => this.createProjectServices(runtime),
+      beforeActivate: async (runtime) => {
+        await this.appStateService.setCurrentProject(runtime.project.root);
+      },
+    });
+  }
+
+  private get activeProject(): ActiveProject | undefined {
+    return this.projectService.current;
   }
 
   getState(): DesktopProjectState {
@@ -90,54 +93,40 @@ export class DesktopProjectRuntime {
     return desktopProjectStateSchema.parse({
       status: "open",
       project: {
-        id: active.projectService.project.manifest.id,
-        name: active.projectService.project.manifest.name,
-        folderName: path.basename(active.projectService.project.root),
-        language: active.projectService.project.manifest.language,
-        documentCount: active.documentCount,
+        id: active.project.manifest.id,
+        name: active.project.manifest.name,
+        folderName: path.basename(active.project.root),
+        language: active.project.manifest.language,
+        documentCount: active.services!.documentCount,
         database: "ok",
       },
     });
   }
 
   async restorePreviousProject(): Promise<DesktopProjectState> {
-    // Restore the remembered project inside the serialized lifecycle queue.
-    return this.enqueue(async () => {
-      // Open the remembered project or clear stale state when restoration fails.
-      const state = await this.appStateService.read();
-      if (state.currentProject === null) return this.getState();
-
-      try {
-        await this.replaceActiveProject(state.currentProject);
-      } catch (error) {
-        await this.closeActiveProject();
-        throw error;
-      }
-      return this.getState();
-    });
+    // Restore the remembered project and clear stale window state after an open failure.
+    const state = await this.appStateService.read();
+    if (state.currentProject === null) return this.getState();
+    try {
+      return await this.open(state.currentProject);
+    } catch (error) {
+      await this.close();
+      throw error;
+    }
   }
 
   async open(directory: string): Promise<DesktopProjectState> {
-    // Replace the active project only after the selected project has opened successfully.
-    return this.enqueue(async () => {
-      return await this.replaceActiveProject(directory);
-    });
+    return this.publishState(await this.projectService.open(directory));
   }
 
   async create(directory: string): Promise<DesktopProjectState> {
-    // Create a new project without disturbing the current session when creation is rejected.
-    return this.enqueue(async () => {
-      const projectService = new ProjectService({ busyTimeoutMs: this.options.busyTimeoutMs });
-      const project = await projectService.create(directory);
-      return await this.replaceActiveProject(project.root);
-    });
+    return this.publishState(await this.projectService.createAndOpen(directory));
   }
 
   async close(): Promise<DesktopProjectState> {
-    return this.enqueue(async () => {
-      await this.closeActiveProject();
-      return this.getState();
-    });
+    await this.projectService.close();
+    await this.appStateService.clearCurrentProject();
+    return this.getState();
   }
 
   async getRecentDirectory(): Promise<string | null> {
@@ -163,56 +152,24 @@ export class DesktopProjectRuntime {
   startTask<T>(
     operation: (context: DesktopProjectTaskContext) => Promise<T>,
   ): DesktopProjectTask<T> {
-    // Start a cancellable task that is strictly bound to the active project session.
-    // 1. Require an active project and create a task-scoped cancellation controller.
-    // 2. Forward project shutdown cancellation and provide only the current project context.
-    // 3. Track the promise until settlement and return a caller-controlled cancel handle.
-    const active = this.activeProject;
-    if (active === undefined) {
-      throw new AppError("PROJECT_NOT_FOUND", "请先打开一个 CleoDoc 项目。");
-    }
-
-    const id = randomUUID();
-    const controller = new AbortController();
-    const abortForProjectClose = (): void => controller.abort(active.controller.signal.reason);
-    active.controller.signal.addEventListener("abort", abortForProjectClose, { once: true });
-
-    const promise = Promise.resolve().then(() =>
-      operation({
-        projectId: active.projectService.project.manifest.id,
-        projectRoot: active.projectService.project.root,
-        database: active.projectService.database,
-        signal: controller.signal,
-      }),
-    );
-    active.tasks.set(id, promise);
-    const cleanUp = (): void => {
-      active.controller.signal.removeEventListener("abort", abortForProjectClose);
-      active.tasks.delete(id);
-    };
-    void promise.then(cleanUp, cleanUp);
-
-    return {
-      id,
-      promise,
-      cancel: () => controller.abort(new AppError("GENERATION_CANCELLED", "操作已取消。")),
-    };
+    return this.requireActiveProject().startTask(operation);
   }
 
   async dispose(): Promise<void> {
-    await this.enqueue(async () => this.closeActiveProject(false));
+    await this.projectService.close();
   }
 
   listConversations() {
-    return this.requireActiveProject().conversations.listConversations();
+    return this.requireActiveProject().services!.conversations.listConversations();
   }
 
   getRecentConversationHistory(conversationId: string) {
-    return this.requireActiveProject().conversations.getRecentHistory(conversationId, 20);
+    return this.requireActiveProject().services!.conversations.getRecentHistory(conversationId, 20);
   }
 
   listManuscriptDocuments() {
-    return this.requireActiveProject().documents.listReadableDocumentPaths();
+    const active = this.requireActiveProject();
+    return active.startTask(() => active.documents.listReadableDocumentPaths()).promise;
   }
 
   onManuscriptDocumentsChanged(
@@ -228,203 +185,116 @@ export class DesktopProjectRuntime {
   }
 
   listMaterials() {
-    return this.requireActiveProject().materials.list();
+    const active = this.requireActiveProject();
+    return active.startTask(() => active.materials.list()).promise;
   }
 
   readMaterial(title: string) {
-    return this.requireActiveProject().materials.readByTitle(title);
+    const active = this.requireActiveProject();
+    return active.startTask(() => active.materials.readByTitle(title)).promise;
   }
 
   async importMaterial(filePath: string): Promise<DesktopMaterialImportTaskResult> {
-    // Import and index one chosen file while publishing the stages shown by the import history.
-    // 1. Register the history row before any work so the panel shows the import immediately.
-    // 2. Persist the validated source and create its document, chunk, and FTS projections.
-    // 3. Generate pending embeddings only for a newly created source after those facts are ready.
-    // 4. Record the outcome, offering cleanup only for the material this import actually created.
-    const active = this.requireActiveProject();
-    const taskId = this.materialImports.begin(
-      active.projectService.project.manifest.id,
-      path.basename(filePath),
-    );
-    let persistedSourceId: string | null = null;
-    let createdMaterial = false;
-    const task = this.startTask(async ({ signal }) => {
-      const imported = await active.materials.addFile(filePath, {
-        onStage: (stage) => this.materialImports.markStage(taskId, stage),
-      });
-      persistedSourceId = imported.source.id;
-      createdMaterial = imported.created;
-      this.materialImports.markSource(taskId, imported.source.id);
-      if (!imported.created) {
-        this.materialImports.succeed(taskId);
-        return { imported, embeddingFailure: null };
-      }
-      this.materialImports.markStage(taskId, "embed");
-      const embedding = await active.materials.embedIndex({ signal, continueOnError: true });
-      const failedModel = embedding.models.find((model) => model.errorCode !== null);
-      const embeddingFailure =
-        failedModel === undefined
-          ? null
-          : {
-              code: failedModel.errorCode ?? "EMBEDDING_GENERATION_FAILED",
-              message: failedModel.errorMessage ?? "无法生成资料 Embedding。",
-            };
-      if (embeddingFailure === null) this.materialImports.succeed(taskId);
-      else
-        this.materialImports.fail(taskId, {
-          code: embeddingFailure.code,
-          message: embeddingFailure.message,
-          sourceId: imported.source.id,
-          requiresCleanup: imported.created,
-        });
-      return { imported, embeddingFailure };
-    });
-    try {
-      return await task.promise;
-    } catch (error) {
-      const failure = asAppError(error);
-      this.materialImports.fail(taskId, {
-        code: failure.code,
-        message: failure.message,
-        sourceId: persistedSourceId,
-        requiresCleanup: createdMaterial,
-      });
-      throw error;
-    }
+    const runtime = this.requireActiveProject();
+    return await runtime.startTask(({ signal }) =>
+      runtime.materials.importMaterial(filePath, signal),
+    ).promise;
   }
 
   listMaterialImportHistory(): readonly MaterialImportTask[] {
-    return this.materialImports.list();
+    return this.activeProject?.materials.importHistory.list() ?? [];
   }
 
   hasRunningMaterialImports(): boolean {
-    return this.materialImports.hasRunning();
+    return this.activeProject?.materials.importHistory.hasRunning() ?? false;
   }
 
   onMaterialImportProgress(listener: (event: MaterialImportProgressEvent) => void): () => void {
-    // Register the single import history snapshot listener and return its disposer.
-    return this.materialImports.subscribe(listener);
+    this.materialImportListener = listener;
+    return () => {
+      if (this.materialImportListener === listener) this.materialImportListener = undefined;
+    };
   }
 
   async cleanupMaterialImport(taskId: string): Promise<void> {
-    // Remove the material left behind by one failed import through the shared material service.
-    // 1. Ignore rows that never produced a material or whose cleanup was already performed.
-    // 2. Delete the fact files and the database projections that cascade from the material row.
-    // 3. Accept an already removed material so repeated requests stay harmless.
-    const record = this.materialImports.find(taskId);
-    if (record === null || record.sourceId === null || !record.requiresCleanup) return;
-    const active = this.requireActiveProject();
-    try {
-      await active.materials.remove(record.sourceId);
-    } catch (error) {
-      if (asAppError(error).code !== "MATERIAL_NOT_FOUND") throw error;
-    }
-    this.materialImports.markCleaned(taskId);
+    const runtime = this.requireActiveProject();
+    await runtime.startTask(() => runtime.materials.cleanupMaterialImport(taskId)).promise;
   }
 
   async renameMaterial(title: string, newTitle: string) {
-    // Rename a current-project material using its unique user-visible title.
     const active = this.requireActiveProject();
-    const task = this.startTask(async () => {
-      const current = (await active.materials.list()).find((material) => material.title === title);
-      if (current === undefined) {
-        throw new AppError("MATERIAL_NOT_FOUND", `找不到资料：${title}`);
-      }
-      return await active.materials.rename(current.id, newTitle);
-    });
-    return await task.promise;
+    return await active.startTask(() => active.materials.renameByTitle(title, newTitle)).promise;
   }
 
   async deleteMaterial(title: string) {
-    // Delete one current-project material selected by its unique user-visible title.
     const active = this.requireActiveProject();
-    const task = this.startTask(async () => {
-      const current = (await active.materials.list()).find((material) => material.title === title);
-      if (current === undefined) {
-        throw new AppError("MATERIAL_NOT_FOUND", `找不到资料：${title}`);
-      }
-      return await active.materials.remove(current.id);
-    });
-    return await task.promise;
+    return await active.startTask(() => active.materials.removeByTitle(title)).promise;
   }
 
   readManuscriptDocument(relativePath: string) {
-    return this.requireActiveProject().documents.readReadableDocument(relativePath);
+    const active = this.requireActiveProject();
+    return active.startTask(() => active.documents.readReadableDocument(relativePath)).promise;
   }
 
   runChatTask<T>(operation: (context: DesktopProjectChatContext) => Promise<T>): Promise<T> {
     // Run one chat use case against services owned by the current project session.
     const active = this.requireActiveProject();
     const task = this.startTask(async ({ projectId, signal }) => {
+      // Bind the legacy chat operation to the active project services.
       return operation({
         projectId,
         signal,
-        chat: active.chat,
-        conversations: active.conversations,
+        chat: active.services!.chat,
+        conversations: active.services!.conversations,
       });
     });
     return task.promise;
   }
 
-  private async replaceActiveProject(directory: string): Promise<DesktopProjectState> {
-    // Replace the live project only after the candidate session and persisted state are ready.
-    // 1. Open and validate the candidate without changing the current project.
-    // 2. Persist the candidate as current before publishing it as the active session.
-    // 3. Release the previous session only after the replacement can be used.
-    const next = await this.createActiveProject(directory);
-    try {
-      await this.appStateService.setCurrentProject(next.projectService.project.root);
-    } catch (error) {
-      await this.releaseActiveProject(next);
-      throw error;
-    }
-    const previous = this.activeProject;
-    this.activeProject = next;
-    await this.releaseActiveProject(previous);
-    this.materialImports.clear();
+  private publishState(runtime: ActiveProject): DesktopProjectState {
+    // Publish an initial watcher failure after the project becomes active.
+    const error = runtime.services!.watcherError;
+    if (error !== undefined)
+      this.manuscriptDocumentsChangedListener?.({
+        outcome: "error",
+        error: toDesktopOperationError(error),
+      });
     return this.getState();
   }
 
-  private async createActiveProject(directory: string): Promise<ActiveProject> {
-    // Open and validate all resources required by a new active project session.
-    // 1. Resolve the project manifest and open its SQLite database.
-    // 2. Verify database integrity and load the initial manuscript path snapshot.
-    // 3. Open chat resources, start the project-scoped watcher, and assemble a candidate session.
-    // 4. Stop partial resources when any initialization step fails.
-    const projectService = new ProjectService({ busyTimeoutMs: this.options.busyTimeoutMs });
-    const project = await projectService.open(directory);
-    const controller = new AbortController();
+  private async createProjectServices(runtime: ActiveProject): Promise<DesktopProjectServices> {
+    // Bind legacy chat and window notifications to the project prepared by ProjectService.
+    // 1. Open chat using the supplied runtime and read initial document projections.
+    // 2. Subscribe to material history and manuscript changes for the active runtime only.
+    // 3. Return host resource cleanup, releasing chat if preparation fails.
+    const chat = await ChatService.open(
+      runtime,
+      { database: { busyTimeoutMs: this.options.busyTimeoutMs }, ...this.options.chat },
+      { provider: this.options.provider },
+    );
+    let unsubscribeImports = (): void => undefined;
     let stopManuscriptWatcher = (): void => undefined;
-    let materials: MaterialService | undefined;
     try {
-      if (!projectService.database.quickCheck()) {
-        throw new AppError("DATABASE_ERROR", "项目数据库完整性检查失败。");
-      }
-      const documents = new DocumentService(project.root);
-      materials = await MaterialService.open(projectService, this.options.materials);
-      const [projectDocuments, readableDocumentPaths] = await Promise.all([
-        documents.list(),
-        documents.listReadableDocumentPaths(),
+      const [documents, paths] = await Promise.all([
+        runtime.documents.list(),
+        runtime.documents.listReadableDocumentPaths(),
       ]);
-      const documentCount = projectDocuments.length;
-      const chat = await ChatService.open(
-        projectService,
-        { database: { busyTimeoutMs: this.options.busyTimeoutMs }, ...this.options.chat },
-        { provider: this.options.provider },
-      );
+      unsubscribeImports = runtime.materials.importHistory.subscribe((event) => {
+        if (this.activeProject === runtime) this.materialImportListener?.(event);
+      });
       let watcherError: unknown;
       try {
-        stopManuscriptWatcher = await documents.watchReadableDocumentPaths(
-          readableDocumentPaths,
+        stopManuscriptWatcher = await runtime.documents.watchReadableDocumentPaths(
+          paths,
           (paths) => {
-            if (controller.signal.aborted) return;
+            if (this.activeProject !== runtime || runtime.signal.aborted) return;
             this.manuscriptDocumentsChangedListener?.({
               outcome: "success",
               documents: [...paths],
             });
           },
           (error) => {
-            if (controller.signal.aborted) return;
+            if (this.activeProject !== runtime || runtime.signal.aborted) return;
             this.manuscriptDocumentsChangedListener?.({
               outcome: "error",
               error: toDesktopOperationError(error),
@@ -434,62 +304,33 @@ export class DesktopProjectRuntime {
       } catch (error) {
         watcherError = error;
       }
-      const activeProject: ActiveProject = {
-        projectService,
-        materials,
-        documents,
-        documentCount,
-        controller,
-        tasks: new Map(),
-        conversations: new ConversationHistoryService(projectService.database, project.manifest.id),
+      return {
+        documentCount: documents.length,
         chat,
-        stopManuscriptWatcher,
+        conversations: new ConversationHistoryService(
+          runtime.database,
+          runtime.project.manifest.id,
+        ),
+        ...(watcherError === undefined ? {} : { watcherError }),
+        async close() {
+          // Stop window subscriptions before releasing the legacy chat adapter.
+          unsubscribeImports();
+          try {
+            stopManuscriptWatcher();
+          } finally {
+            await chat.close();
+          }
+        },
       };
-      if (watcherError !== undefined) {
-        this.manuscriptDocumentsChangedListener?.({
-          outcome: "error",
-          error: toDesktopOperationError(watcherError),
-        });
-      }
-      return activeProject;
     } catch (error) {
-      controller.abort();
-      stopManuscriptWatcher();
-      await materials?.close().catch(() => undefined);
-      await projectService.close();
+      unsubscribeImports();
+      try {
+        stopManuscriptWatcher();
+      } finally {
+        await chat.close();
+      }
       throw error;
     }
-  }
-
-  private async closeActiveProject(clearRememberedProject = true): Promise<void> {
-    // Cancel project tasks, release the database, and optionally forget the project path.
-    const active = this.activeProject;
-    this.activeProject = undefined;
-    this.materialImports.clear();
-
-    await this.releaseActiveProject(active);
-    if (clearRememberedProject) await this.appStateService.clearCurrentProject();
-  }
-
-  private async releaseActiveProject(active: ActiveProject | undefined): Promise<void> {
-    // Cancel project work and release all resources owned by one project session.
-    if (active === undefined) return;
-    active.controller.abort(new AppError("GENERATION_CANCELLED", "项目已关闭。"));
-    active.stopManuscriptWatcher();
-    await Promise.allSettled(active.tasks.values());
-    await active.chat.close();
-    await active.materials.close();
-    await active.projectService.close();
-  }
-
-  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    // Serialize project lifecycle mutations while allowing later operations after a failure.
-    const pending = this.operationTail.then(operation, operation);
-    this.operationTail = pending.then(
-      () => undefined,
-      () => undefined,
-    );
-    return pending;
   }
 
   private requireActiveProject(): ActiveProject {

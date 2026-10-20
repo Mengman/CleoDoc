@@ -2,7 +2,7 @@ import type { SoftwareConfig } from "../../../../packages/config/src/index.js";
 import type {
   MaterialEmbeddingModel,
   MaterialServiceOptions,
-} from "../../../../packages/knowledge/src/index.js";
+} from "../../../../packages/material/src/index.js";
 import {
   resolveEmbeddingModelDefinition,
   type ResolvedEmbeddingModelDefinition,
@@ -14,7 +14,6 @@ export function createDesktopMaterialServiceOptions(
 ): MaterialServiceOptions {
   // Create the existing material service configuration for desktop import tasks.
   return {
-    database: { busyTimeoutMs: config.database.busyTimeoutMs },
     maxImportBytes: config.materials.maxImportBytes,
     chunking: config.rag.chunking,
     languageDetection: config.rag.languageDetection,

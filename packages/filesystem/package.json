@@ -1,0 +1,12 @@
+{
+  "name": "@cleodoc/filesystem",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cleodoc/contracts": "0.1.0"
+  }
+}

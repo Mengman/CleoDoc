@@ -1,9 +1,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { TEST_PROJECT_OPTIONS } from "../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { MutableModelMessageSender } from "../../../test/model-sender.js";
+import { TEST_CHAT_OPTIONS } from "../../../test/runtime-options.js";
 import type {
   ModelEvent,
   ModelProvider,
@@ -12,8 +15,6 @@ import type {
 } from "../../contracts/src/index.js";
 import { AppError } from "../../contracts/src/index.js";
 import { ProjectService } from "../../project/src/index.js";
-import { TEST_CHAT_OPTIONS, TEST_DATABASE_OPTIONS } from "../../../test/runtime-options.js";
-import { MutableModelMessageSender } from "../../../test/model-sender.js";
 import { ChatService } from "./chat-service.js";
 
 const temporaryDirectories: string[] = [];
@@ -192,5 +193,5 @@ class LoopRecoveryProvider implements ModelProvider {
 async function createProject() {
   const directory = await mkdtemp(path.join(tmpdir(), "cleodoc-chat-recovery-test-"));
   temporaryDirectories.push(directory);
-  return await new ProjectService(TEST_DATABASE_OPTIONS).create(path.join(directory, "novel.cleo"));
+  return await new ProjectService(TEST_PROJECT_OPTIONS).create(path.join(directory, "novel.cleo"));
 }

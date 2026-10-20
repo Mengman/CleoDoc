@@ -1,6 +1,6 @@
 # CleoDoc pi Agent 迁移设计
 
-> 日期：2026-10-20。状态：目标架构与第 6 节授权流程已确认；M0 验证已实现、待检查，生产链路尚未迁移。
+> 日期：2026-10-20。状态：目标架构与第 6 节授权流程已确认；M0 已提交，M1 业务分层已实现、待检查，生产 Agent 尚未切换。
 >
 > 本文统一维护迁移范围、架构、Session、工具授权和阶段验收。当前实现见[技术架构](./TECHNICAL_ARCHITECTURE.md)，任务状态见[开发计划](./DEVELOPMENT_PLAN.md)。接口工作命名和存储字段在相应阶段落实，不视为已发布能力。
 
@@ -32,7 +32,7 @@ flowchart TB
     desktop["Desktop：UI 与 IPC"] --> project["project：业务用例与生命周期"]
     tools["agent-tools：工具与授权"] --> project
     tools --> web["独立 Web 搜索与访问"]
-    project --> domain["专业能力：knowledge / cdm / document-ingestion / rag"]
+    project --> domain["专业能力：material / cdm / document-ingestion / rag"]
     project --> ports["外部能力接口"]
     ports --> agent["agent：pi SDK / 模型协议 / JSONL"]
     ports --> storage["database / 文件适配 / 本地模型"]
@@ -47,21 +47,21 @@ flowchart TB
 | project | 创建/打开/关闭项目，文档、资料、检索、Session 和指令用例；拥有当前项目运行作用域。 |
 | agent | 创建/释放 pi 宿主，接模型配置、主笔指令、压缩扩展和 SDK 事件；替换旧 ChatService 的 Loop/存储机制。 |
 | agent-tools | 集中接入 pi 内置工具与自有工具、授权实现和 Web 工具，使用 pi 原生定义。 |
-| 文件基础能力 | 从 project 的 safe-path/atomic-file 和 knowledge 中提取共享部分；项目统一配置工作路径，适配器执行安全读写。是否独立命名 filesystem 包在 M1 决定。 |
-| knowledge | 保留资料身份、元数据与内容规则；完整导入/删除/索引用例移至 project，工具定义移至 agent-tools。 |
+| 文件基础能力 | 共享 filesystem 提供 safe-path/atomic-file；项目统一配置工作路径，适配器执行安全读写。M1 已落实为独立包。 |
+| material | 保留资料身份、元数据与内容规则；完整导入/删除/索引用例移至 project，工具定义移至 agent-tools。 |
 | document-ingestion / cdm | 保留解析、切片和协议；接收数据及注入 Tokenizer，不访问 SQLite、项目目录或 SDK。 |
 | rag | 保留融合、去重、预算和本地 Embedding；算法与 GGUF/Worker 适配按职责隔离。 |
-| database | 保留知识索引、必要业务审计及存储适配；移除旧消息、Session、压缩事实表和 Repository。 |
+| database | 保留资料索引、必要业务审计及存储适配；移除旧消息、Session、压缩事实表和 Repository。 |
 | config / contracts | 保留配置、跨模块 DTO、Schema、错误；删除仅服务旧 Loop 的类型，不向 Renderer 暴露 SDK 对象。 |
 | model-providers / apps/cli | 新 Desktop 闭环通过后删除，必要配置与错误语义移至对应拥有者。 |
 
 project 不依赖 Electron、React、具体 pi SDK、node:sqlite 或 GGUF 运行库。只为真实外部依赖定义接口；不为每个函数增加转发层或 DI 框架。
 
-先下沉共享文件能力，再让 project 调用 knowledge，消除旧 `knowledge → project` 与新 `project → knowledge` 的循环。专业模块不反向依赖 apps；数据库和工具不成为另一套业务入口。
+M1 已下沉共享文件能力，project 调用 material 注入的资料/索引能力，删除 `material → project` 的生产依赖。专业模块不反向依赖 apps；数据库和工具不成为另一套业务入口。
 
 ## 3. project 的业务组织
 
-按用例组织垂直切片，不强制 Controller → Service → Repository 模板。
+按用例组织垂直切片，不强制 Controller → Service → Repository 模板。ProjectService 统一组织创建、打开和关闭，open 返回 ProjectRuntime；后者持有本次打开的服务与运行状态，负责任务和资源释放。Desktop 注入技术依赖与窗口状态回调，不编排核心项目生命周期。
 
 ```mermaid
 flowchart TB
@@ -140,7 +140,7 @@ UI 完整消息历史与模型工作上下文分别投影：不能用压缩后�
     <项目清单>                     新格式标识与项目身份
     sessions/*.jsonl               pi 管理的会话、标题、归属条目
     instructions/                  项目指令 revision 与当前引用
-    project.sqlite                 知识投影及必要审计
+    project.sqlite                 资料投影及必要审计
 ```
 
 | 数据 | 归属与恢复 |
@@ -246,7 +246,7 @@ project 创建/打开/关闭项目并持有资源作用域。Main 只负责技�
 
 - 单项目只有一个写入宿主；项目切换前处理当前任务并释放旧作用域，不能同时接受两项目写入。初始化部分失败时释放已获取资源。
 - 关闭时停止新请求、结束审批等待、取消可取消操作并等待完成，再关闭连接和模型。资料导入继续遵守已有关闭护栏，不新增操作中取消或自动重试。
-- 每次打开生成新的 projectScopeId；同一项目重开也不能接收上一轮迟到事件。operationId 关联一次用例，sessionId/toolCallId 使用原生身份。
+- 每次打开生成新的 projectRuntimeId；同一项目重开也不能接收上一轮迟到事件。operationId 关联一次用例，sessionId/toolCallId 使用原生身份。
 - 应用批准缓存与单项目资源作用域分开：取消旧请求不清空程序内其他有效“总是允许”；按项目归属隔离。
 
 事件用于观察，不驱动隐式业务步骤。项目用例有明确结果，pi 的会话/工具状态不复制为第二套运行状态。

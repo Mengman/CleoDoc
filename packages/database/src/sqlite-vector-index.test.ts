@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { TEST_DATABASE_OPTIONS } from "../../../test/runtime-options.js";
 import { encodeFloat32LittleEndian } from "./float32-vector.js";
-import { KnowledgeChunkRepository } from "./knowledge-chunk-repository.js";
+import { MaterialChunkRepository } from "./material-chunk-repository.js";
 import { ProjectDatabase } from "./project-database.js";
 import { SqliteVectorIndex } from "./sqlite-vector-index.js";
 
@@ -87,7 +87,7 @@ describe("SqliteVectorIndex", () => {
         sqlite
           .prepare(
             `UPDATE chunk_embeddings SET content_hash = ?
-             WHERE chunk_rowid = (SELECT chunk_rowid FROM knowledge_chunks WHERE source_id = ?)`,
+             WHERE chunk_rowid = (SELECT chunk_rowid FROM material_chunks WHERE source_id = ?)`,
           )
           .run("f".repeat(64), "stale-vector");
       });
@@ -173,7 +173,7 @@ async function addVector(
         "2026-01-01T00:00:00.000Z",
       );
   });
-  const [chunk] = await new KnowledgeChunkRepository(database).replaceForSource({
+  const [chunk] = await new MaterialChunkRepository(database).replaceForSource({
     sourceId,
     expectedContentHash: sourceHash,
     parserVersion: "parser-v1",
@@ -183,7 +183,7 @@ async function addVector(
   });
   await database.write((sqlite) => {
     const row = sqlite
-      .prepare("SELECT chunk_rowid, content_hash FROM knowledge_chunks WHERE chunk_id = ?")
+      .prepare("SELECT chunk_rowid, content_hash FROM material_chunks WHERE chunk_id = ?")
       .get(chunk!.chunkId) as { chunk_rowid: number; content_hash: string };
     sqlite
       .prepare(

@@ -1,4 +1,4 @@
-import type { RetrievedChunk } from "./knowledge-chunk.js";
+import type { RetrievedChunk } from "./material-chunk.js";
 
 export interface VectorSearchFilter {
   readonly projectId: string;

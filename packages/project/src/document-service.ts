@@ -5,8 +5,11 @@ import path from "node:path";
 
 import type { DocumentSummary, SavedDocument } from "../../contracts/src/index.js";
 import { AppError } from "../../contracts/src/index.js";
-import { writeFileAtomic } from "./atomic-file.js";
-import { resolveInsideProject, toPortablePath } from "./safe-path.js";
+import {
+  resolveInsideProject,
+  toPortablePath,
+  writeFileAtomic,
+} from "../../filesystem/src/index.js";
 
 const MARKDOWN_DOCUMENT_EXTENSIONS = new Set([".md"]);
 const READABLE_DOCUMENT_EXTENSIONS = new Set([".md", ".txt"]);

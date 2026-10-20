@@ -1,4 +1,4 @@
-import type { MaterialService } from "../../../../packages/knowledge/src/index.js";
+import type { MaterialService } from "../../../../packages/project/src/index.js";
 
 interface CommandOutput {
   write(content: string): unknown;

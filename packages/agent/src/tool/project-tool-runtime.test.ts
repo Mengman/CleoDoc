@@ -1,9 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { TEST_PROJECT_OPTIONS } from "../../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { TEST_DATABASE_OPTIONS } from "../../../../test/runtime-options.js";
 import type { StoredMessage } from "../../../contracts/src/index.js";
 import {
   ConversationRepository,
@@ -13,7 +15,6 @@ import {
 } from "../../../database/src/index.js";
 import { DocumentService, ProjectService } from "../../../project/src/index.js";
 import { ProjectToolCatalog, ProjectToolRuntime, type ToolApprovalHandler } from "./index.js";
-import { TEST_DATABASE_OPTIONS } from "../../../../test/runtime-options.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -393,7 +394,7 @@ async function executeTool(
 async function createProject() {
   const directory = await mkdtemp(path.join(tmpdir(), "cleodoc-tools-test-"));
   temporaryDirectories.push(directory);
-  return await new ProjectService(TEST_DATABASE_OPTIONS).create(path.join(directory, "novel.cleo"));
+  return await new ProjectService(TEST_PROJECT_OPTIONS).create(path.join(directory, "novel.cleo"));
 }
 
 function createRuntime(

@@ -4,9 +4,12 @@ import path from "node:path";
 
 import type { ProjectManifest, ProjectStatus } from "../../contracts/src/index.js";
 import { AppError, projectManifestSchema } from "../../contracts/src/index.js";
-import { ProjectDatabase } from "../../database/src/index.js";
-import { writeJsonAtomic } from "./atomic-file.js";
+import { writeJsonAtomic } from "../../filesystem/src/index.js";
 import { DocumentService } from "./document-service.js";
+import type { MaterialCapabilities } from "../../material/src/material-capabilities.js";
+import type { MaterialServiceOptions } from "../../material/src/material-types.js";
+import { MaterialService } from "./material-service.js";
+import { ProjectRuntime, type ProjectRuntimeServices } from "./project-runtime.js";
 
 const MANIFEST_NAME = "cleo.project.json";
 
@@ -15,29 +18,50 @@ export interface OpenProject {
   manifest: ProjectManifest;
 }
 
-type ProjectDatabaseOptions = { busyTimeoutMs: number };
+export interface ProjectStorage {
+  quickCheck(): boolean;
+  close(): Promise<void>;
+}
 
-export class ProjectService {
-  private activeProject: OpenProject | undefined;
-  private activeDatabase: ProjectDatabase | undefined;
+export interface ProjectServiceOptions<
+  TStorage extends ProjectStorage,
+  TServices extends ProjectRuntimeServices,
+> {
+  readonly openDatabase: (root: string) => Promise<TStorage>;
+  readonly materials: MaterialServiceOptions;
+  readonly createMaterialCapabilities: (
+    project: OpenProject,
+    database: TStorage,
+  ) => MaterialCapabilities;
+  readonly openServices?: (runtime: ProjectRuntime<TStorage, TServices>) => Promise<TServices>;
+  readonly beforeActivate?: (runtime: ProjectRuntime<TStorage, TServices>) => Promise<void>;
+}
 
-  constructor(private readonly databaseOptions: ProjectDatabaseOptions) {}
+export class ProjectService<
+  TStorage extends ProjectStorage = ProjectStorage,
+  TServices extends ProjectRuntimeServices = ProjectRuntimeServices,
+> {
+  private activeRuntime: ProjectRuntime<TStorage, TServices> | undefined;
+  private operationTail: Promise<void> = Promise.resolve();
 
-  get project(): OpenProject {
-    if (this.activeProject === undefined) {
-      throw new AppError("INTERNAL_ERROR", "当前 ProjectService 未绑定活动项目。");
-    }
-    return this.activeProject;
+  constructor(private readonly options: ProjectServiceOptions<TStorage, TServices>) {}
+
+  get current(): ProjectRuntime<TStorage, TServices> | undefined {
+    return this.activeRuntime;
   }
 
-  get database(): ProjectDatabase {
-    if (this.activeDatabase === undefined) {
-      throw new AppError("INTERNAL_ERROR", "当前 ProjectService 未绑定项目数据库。");
-    }
-    return this.activeDatabase;
+  create(directory: string, name?: string): Promise<OpenProject> {
+    return this.enqueue(() => this.createProject(directory, name));
   }
 
-  async create(directory: string, name?: string): Promise<OpenProject> {
+  createAndOpen(directory: string, name?: string): Promise<ProjectRuntime<TStorage, TServices>> {
+    return this.enqueue(async () => {
+      const project = await this.createProject(directory, name);
+      return await this.openProject(project.root);
+    });
+  }
+
+  private async createProject(directory: string, name?: string): Promise<OpenProject> {
     // Create a project directory with its manifest and initial storage structure.
     // 1. Resolve the requested directory and reject an existing project or non-empty directory.
     // 2. Create the required fact-source and runtime directories, then persist the manifest.
@@ -81,22 +105,53 @@ export class ProjectService {
     ]);
     await writeJsonAtomic(manifestPath, manifest);
 
-    const database = await ProjectDatabase.open(canonicalRoot, this.databaseOptions);
+    const database = await this.options.openDatabase(canonicalRoot);
     await database.close();
     return { root: canonicalRoot, manifest };
   }
 
-  async open(directory: string): Promise<OpenProject> {
-    // Open one project session and retain its database until the caller closes this service.
+  open(directory: string): Promise<ProjectRuntime<TStorage, TServices>> {
+    return this.enqueue(() => this.openProject(directory));
+  }
+
+  private async openProject(directory: string): Promise<ProjectRuntime<TStorage, TServices>> {
+    // Prepare a complete project before replacing the active runtime.
+    // 1. Validate the manifest and storage, then initialize material services.
+    // 2. Open injected host services and persist activation state before publishing.
+    // 3. Close a failed candidate, or release the previous runtime after success.
     const project = await ProjectService.readProject(directory);
-    if (this.activeProject !== undefined) {
-      if (this.activeProject.root === project.root) return this.activeProject;
-      throw new AppError("INTERNAL_ERROR", "当前 ProjectService 已打开其他项目。");
+    if (this.activeRuntime?.project.root === project.root && !this.activeRuntime.signal.aborted)
+      return this.activeRuntime;
+    const database = await this.options.openDatabase(project.root);
+    let materials: MaterialService | undefined;
+    let runtime: ProjectRuntime<TStorage, TServices> | undefined;
+    try {
+      if (!database.quickCheck())
+        throw new AppError("DATABASE_ERROR", "项目数据库完整性检查失败。");
+      materials = await MaterialService.open(
+        project,
+        this.options.materials,
+        this.options.createMaterialCapabilities(project, database),
+      );
+      runtime = new ProjectRuntime<TStorage, TServices>(project, database, materials);
+      if (this.options.openServices !== undefined)
+        runtime.attachServices(await this.options.openServices(runtime));
+      await this.options.beforeActivate?.(runtime);
+    } catch (error) {
+      if (runtime !== undefined) await runtime.close();
+      else {
+        try {
+          await materials?.close();
+        } finally {
+          await database.close();
+        }
+      }
+      throw error;
     }
-    const database = await ProjectDatabase.open(project.root, this.databaseOptions);
-    this.activeProject = project;
-    this.activeDatabase = database;
-    return project;
+    const previous = this.activeRuntime;
+    this.activeRuntime = runtime;
+    await previous?.close();
+    return runtime;
   }
 
   static async readProject(directory: string): Promise<OpenProject> {
@@ -107,6 +162,7 @@ export class ProjectService {
     });
     const manifestPath = path.join(root, MANIFEST_NAME);
     const content = await readFile(manifestPath, "utf8").catch((error: NodeJS.ErrnoException) => {
+      // Translate a missing manifest into the project-level error.
       if (error.code === "ENOENT") {
         throw new AppError("PROJECT_NOT_FOUND", "目录中没有 cleo.project.json。", {
           details: { directory: requestedRoot },
@@ -124,10 +180,17 @@ export class ProjectService {
 
   async status(directory: string): Promise<ProjectStatus> {
     // Read the project status after checking its database and manuscript list.
+    // 1. Validate the project manifest and open injected storage.
+    // 2. Check storage health and release the temporary handle.
+    // 3. Count manuscript documents and return the project summary.
     const project = await ProjectService.readProject(directory);
-    const database = await ProjectDatabase.open(project.root, this.databaseOptions);
-    const healthy = database.quickCheck();
-    await database.close();
+    const database = await this.options.openDatabase(project.root);
+    let healthy: boolean;
+    try {
+      healthy = database.quickCheck();
+    } finally {
+      await database.close();
+    }
     const documents = await new DocumentService(project.root).list();
     return {
       root: project.root,
@@ -137,10 +200,23 @@ export class ProjectService {
     };
   }
 
-  async close(): Promise<void> {
-    const database = this.activeDatabase;
-    this.activeProject = undefined;
-    this.activeDatabase = undefined;
-    await database?.close();
+  close(): Promise<void> {
+    // Cancel queued work immediately, then release the current runtime in lifecycle order.
+    this.activeRuntime?.cancelTasks();
+    return this.enqueue(async () => {
+      const runtime = this.activeRuntime;
+      this.activeRuntime = undefined;
+      await runtime?.close();
+    });
+  }
+
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    // Serialize lifecycle operations and allow later requests after a failure.
+    const pending = this.operationTail.then(operation, operation);
+    this.operationTail = pending.then(
+      () => undefined,
+      () => undefined,
+    );
+    return pending;
   }
 }

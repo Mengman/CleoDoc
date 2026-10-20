@@ -8,7 +8,7 @@
 
 **状态：原后续开发计划暂停。** 自 2026-10-20 起，暂不继续下文 v0.3 剩余任务、v0.4 和后续候选能力，优先讨论以 pi Agent 框架替代自研 Agent Loop、工具执行和上下文压缩等通用机制，让 CleoDoc 集中维护文档处理、UI 与本地 RAG。
 
-当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进 SDK 验证、业务分层、存储、工具与 Desktop 切换；代码尚未迁移。
+当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进改造；M0 已提交，M1 项目业务分层已实现、待检查，生产 Agent 和会话存储尚未切换。
 
 当前已确认使用 pi-coding-agent SDK 承接 Session、JSONL、上下文压缩与模型接入，复用其底层 Agent Loop 和工具执行；不兼容旧项目，不建设旧数据转换、双写或旧项目升级路径。本次数据库直接重构，抛弃所有遗留数据库数据，删除历史 Schema 升级链路，不编写迁移、转换或回填逻辑。新数据库直接创建目标结构，字段与版本标识在 M2 确定，不预设为 v13；当前代码仍是自研 Agent 与 Schema v12，尚未实施重构。
 
@@ -24,8 +24,8 @@
 | --- | --- | --- |
 | 架构审核 | 六边形、project 业务切片、集中 agent-tools、事件状态归属 | 已通过。 |
 | 技术细化 | 模块依赖、端口、数据归属、改造顺序、验收门 | 文档已编写；代码未实施。 |
-| M0 | 锁定 pi 制品，SDK/JSONL/权限与 Electron 最小验证 | 已实现，待用户检查；入口与结果见第 0.4 节。 |
-| M1 | filesystem 抽取、依赖整理、project 用例与 scope | 待开始。 |
+| M0 | 锁定 pi 制品，SDK/JSONL/权限与 Electron 最小验证 | 已提交 `3fbcc28`；用户已授权继续 M1，结果见第 0.4 节。 |
+| M1 | filesystem 抽取、依赖整理、project 用例与 scope | 已实现，待用户检查；范围与检查入口见第 0.5 节。 |
 | M2 | 数据库直接重构、删除历史升级链路、原生 pi Session 与元数据、指令存储、项目独占写入；删除独立 Conversation 层 | 待开始。 |
 | M3 | 集中工具、单次授权对象保存 args、无参 getAuthKey()、消息模板、公共目录检查与三种决定 | 待开始；[授权流程](./PI_AGENT_MIGRATION_DESIGN.md#63-已确认的授权流程)已确认，代码未实施。 |
 | M4 | pi Session、模型配置、主笔上下文、同 Session 压缩与完整历史投影，删除旧 Session 分段语义 | 待开始。 |
@@ -33,7 +33,7 @@
 | M6 | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界 | 待开始；服务尚未选择。 |
 | M7 | 删除旧机制、model-providers 与 CLI，安装包验收 | 待开始。 |
 
-M0 已交付验证入口，等待用户检查，尚未开始 M1。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。Web 未落实时如需缩减交付范围，应明确调整计划，不能直接勾选完成。
+M0 已提交，M1 已实现、待检查，尚未开始 M2。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。Web 未落实时如需缩减交付范围，应明确调整计划，不能直接勾选完成。
 
 ### 0.2 里程碑交付与检查方式
 
@@ -52,7 +52,7 @@ M0～M4 先通过可重复运行的开发验证入口检查 SDK、业务和数�
 
 - **交付**：项目生命周期、文档、资料和检索用例；共享路径检查与安全文件能力；更新后的模块与源码对应关系。
 - **检查**：通过 project 入口创建/打开/关闭项目，读写一份文档，导入一份资料并检索，再删除资料确认不再命中；提交越界路径确认被拒绝。检查 Desktop 入口和工具适配没有复制业务编排。
-- **通过标准**：现有业务行为保留；消除 knowledge 与 project 循环依赖；project 不直接依赖 Electron、pi SDK 或具体数据库实现。尚未替换的旧 Agent 仅作为过渡，不能成为新用例依赖。
+- **通过标准**：现有业务行为保留；消除 material 与 project 循环依赖；project 不直接依赖 Electron、pi SDK 或具体数据库实现。尚未替换的旧 Agent 仅作为过渡，不能成为新用例依赖。
 - **依赖**：默认在 M0 后完成；不依赖 SDK 的整理可以提前开展。
 
 #### M2：新项目格式与原生 Session 存储可用
@@ -105,7 +105,7 @@ M0～M4 可以检查测试输出、实际文件和模块结构；M5～M7 必须�
 
 ### 0.4 M0 交付记录
 
-2026-10-20：M0 验证入口已实现，待用户检查。生产 Desktop 仍使用旧 Agent，本阶段没有实施 M1、数据库重构或会话切换。
+2026-10-20：M0 验证入口已提交 `3fbcc28`，用户已授权继续 M1。M0 提交中的生产 Desktop 仍使用旧 Agent，没有数据库重构或会话切换。
 
 **固定制品**：npm `@earendil-works/pi-coding-agent@1.3.0`、`@earendil-works/pi-ai@1.3.0`、`typebox@1.3.27`，由根 package.json 和 lockfile 固定；不引用本地 pi checkout。Node 最低要求随 SDK 提高为 22.19，当前实际验证为 Windows x64、Node 26.2.0 和 Electron 43.1.0 内置 Node 24.18.0，未实测最低版本及其他操作系统。
 
@@ -138,6 +138,31 @@ npm run validate:pi:electron    # 编译后在无窗口的真实 Electron Main �
 本阶段未验证真实供应商兼容、生产 UI、安装包、磁盘满和断电恢复；分别按 M2、M4、M5、M7 的范围落实，不以 fake 模型结果代替。
 
 自动检查：六项 SDK 集成验证和 Node/Electron 验证通过；现有完整测试 53 个文件、216 项通过，Desktop 构建通过。完整测试在 Windows 沙箱中受文件系统权限限制，改在正常权限下运行相同测试通过，未调整业务安全检查或既有测试超时。
+
+### 0.5 M1 交付记录
+
+M1 已实现，待用户检查。本阶段暂留 Schema v12 版本号；资料表统一为 material 命名，旧资料数据库结构明确拒绝，不做转换。其余项目格式保持现状，不执行 M2 的数据库重构，也未改 UI 布局或替换生产 Agent。CLI 仅更新现有导入和装配，未新增功能。
+
+| 成果 | 代码与边界 |
+| --- | --- |
+| 共享文件能力 | `packages/filesystem` 接管 safe-path、atomic-file；project 与 material 共同使用原有路径和原子写入规则。 |
+| 项目生命周期 | `ProjectService` 通过注入创建存储与业务服务，统一创建/打开/切换/关闭，open 返回 `ProjectRuntime`；project 生产源码不导入具体数据库、Electron、pi SDK 或 GGUF。`ProjectRuntime` 管理项目任务、取消、等待完成及资源关闭。 |
+| 资料与检索用例 | 资料管理与查询统一归入 project 的 `MaterialService`；导入、事实保存、投影同步、资料重命名/删除及面向工具的检索集中维护。 |
+| 专业能力注入 | material 提供资料规则、解码、索引与 `createMaterialCapabilities`；存储和索引由宿主装配注入。删除 material → project 的生产依赖，不再由资料服务打开项目或数据库。 |
+| Desktop 接线 | 资料导入、自动 Embedding、失败清理和历史由 MaterialService 管理，ProjectRuntime 跟踪任务与关闭资源；Main 注入技术适配器和激活前状态保存回调，绑定监听与投影，不再编排项目生命周期。旧 Agent 工具直接使用 project 的业务服务。 |
+| 关闭边界 | 关闭先拒绝新任务与尚未开始的任务，再等待已接受工作，最后释放资源；监听只转发当前作用域事件。现有导入关闭护栏保留，导入历史仍为运行期内存。 |
+
+代码检查入口：[项目运行环境](../packages/project/src/project-runtime.ts)、[资料管理与查询](../packages/project/src/material-service.ts)、[专业能力适配](../packages/material/src/material-capabilities.ts)、[Desktop 装配](../apps/desktop/src/main/desktop-project-runtime.ts)。现状模块图已同步[技术架构](./TECHNICAL_ARCHITECTURE.md)。
+
+```sh
+npm test -- packages/project/src
+```
+
+沿用项目、文档、资料和检索的既有行为测试，资料测试随服务移到 project。[关闭回归测试](../packages/project/src/project-runtime.test.ts)验证关闭时排队写入不得落盘，且已开始的工作在资源关闭前结束；不为目录移动和调用链调整新增测试。
+
+ProjectService 采用候选项目准备成功后再替换的切换顺序；独占写入、新格式和旧数据库代码删除在 M2，旧 Chat/Conversation 和 Tool Runtime 在后续阶段替换，不将这些标成 M1 已完成能力。
+
+自动检查：format、lint、typecheck、完整测试（54 个文件、218 项）、TypeScript 构建与 Desktop 构建通过。未执行安装包或 GUI 人工验收。
 
 ## 1. 版本策略
 
@@ -340,7 +365,7 @@ macOS DMG、Linux AppImage、应用签名、公证与自定义应用图标不属
 | 层次 | 已实现内容 |
 | --- | --- |
 | Core | `MaterialService.addFile/addText` 接受可选阶段回调，依次上报`同步资料索引`、`提取内容`、`切片`；只报阶段不报数量，CLI 不传回调时行为不变。`embedIndex` 沿用现有进度回调入口，桌面侧只把它当作`生成索引`阶段的存活性信号。 |
-| 主进程 | `DesktopProjectRuntime` 内的导入任务表是导入状态唯一事实源，保留最近 50 条记录（原始文件名、阶段、结果、可清理标识、安全错误），只存在于当前项目会话内存，切换或关闭项目时清空，不写 SQLite、不写配置文件、不新增表。 |
+| 项目运行作用域 | M1 后导入历史由 `MaterialService/MaterialImportTracker` 持有，Main 转发当前作用域快照；保留最近 50 条记录，只存在于当前打开项目的内存，切换或关闭时清空，不写 SQLite、配置或新表。 |
 | Typed IPC | 新增全量快照推送、快照查询和失败资料清理三个白名单通道，事件与入参均经 Schema 严格校验，额外字段被拒绝。 |
 | Renderer | 状态栏在有需要时渲染一个图标加阶段文本控件，点击在资料导航下切换导入历史展开与折叠并确认失败；资料区左栏拆为上下两部分，折叠后只保留底部一条标题行，进行中的行以自左向右高光扫过提示阶段，`prefers-reduced-motion` 下为静态文本。 |
 | 失败与护栏 | 导入失败不再弹原生窗口，失败行是该失败唯一报告处并显示简短原因；导入过程中不提供取消；已写入项目的失败资料通过行尾清理按钮复用既有资料删除链路清除。打开项目、新建项目、打开最近项目、关闭项目和退出应用在切换前检查进行中的导入，并由一个原生询问框让用户选择保持现状或中止。 |

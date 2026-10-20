@@ -54,8 +54,8 @@ describe("current database schema baseline", () => {
           "conversation_sessions",
           "conversations",
           "embedding_models",
-          "knowledge_chunk_fts",
-          "knowledge_chunks",
+          "material_chunk_fts",
+          "material_chunks",
           "messages",
           "model_calls",
           "project_instruction_revisions",
@@ -79,8 +79,8 @@ describe("current database schema baseline", () => {
         expect.arrayContaining(["message_rowid", "reasoning_content", "model_call_id"]),
       );
       expect(getColumnNames(database, "conversation_message_fts")).toEqual(["content"]);
-      expect(getColumnNames(database, "knowledge_chunk_fts")).toEqual(["content"]);
-      expect(getColumnNames(database, "knowledge_chunks")).toContain("content_hash");
+      expect(getColumnNames(database, "material_chunk_fts")).toEqual(["content"]);
+      expect(getColumnNames(database, "material_chunks")).toContain("content_hash");
       expect(getColumnNames(database, "sources")).toEqual(
         expect.arrayContaining([
           "parser_version",
@@ -136,7 +136,7 @@ describe("current database schema baseline", () => {
       expect(
         database.read((sqlite) =>
           sqlite
-            .prepare("SELECT name FROM sqlite_master WHERE name = 'knowledge_chunk_fts_content'")
+            .prepare("SELECT name FROM sqlite_master WHERE name = 'material_chunk_fts_content'")
             .get(),
         ),
       ).toBeUndefined();
@@ -188,6 +188,39 @@ describe("current database schema baseline", () => {
       ).toEqual({ count: 0 });
     } finally {
       await database.close();
+    }
+  });
+
+  it("rejects the previous material structure without rewriting stored data", async () => {
+    // Reject the previous storage format while preserving its tables and rows.
+    // 1. Create a database marked current but lacking the material table namespace.
+    // 2. Verify opening reports the unsupported material structure.
+    // 3. Reopen SQLite directly and verify the stored fact remains unchanged.
+    const root = await createTemporaryProject("cleodoc-old-material-schema-test-");
+    await mkdir(path.join(root, ".cleo"), { recursive: true });
+    const filePath = path.join(root, ".cleo", "project.sqlite");
+    const raw = new DatabaseSync(filePath);
+    raw.exec(`
+      CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+      INSERT INTO schema_migrations VALUES (${CURRENT_SCHEMA_VERSION}, '2026-01-01T00:00:00.000Z');
+      CREATE TABLE sources (id TEXT PRIMARY KEY);
+      INSERT INTO sources VALUES ('existing-source');
+    `);
+    raw.close();
+    await expect(ProjectDatabase.open(root, TEST_DATABASE_OPTIONS)).rejects.toMatchObject({
+      code: "DATABASE_ERROR",
+      message: "项目数据库使用旧的资料结构，请创建新项目。",
+    });
+    const unchanged = new DatabaseSync(filePath);
+    try {
+      expect(unchanged.prepare("SELECT id FROM sources").all()).toEqual([
+        { id: "existing-source" },
+      ]);
+      expect(
+        unchanged.prepare("SELECT name FROM sqlite_master WHERE name = 'material_chunks'").get(),
+      ).toBeUndefined();
+    } finally {
+      unchanged.close();
     }
   });
 

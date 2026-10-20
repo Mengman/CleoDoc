@@ -1,27 +1,27 @@
 # CleoDoc 当前技术架构
 
-> 核对日期：2026-10-20。源码基点：`3b34aa13dfd86821453b5383f0c39433dd070d13`，并核对当前工作区。
+> 核对日期：2026-10-20。源码基点：M0 提交 `3fbcc28`，并核对 M1 当前工作区。
 >
 > 本文描述已有代码、运行链路与数据所有权，是讨论 pi Agent 迁移的现状基线。图中的模块对应实际目录、类或函数。
 >
-> 原后续开发计划已暂停，当前先完成架构调研，再讨论以 pi 替代自研 Agent 通用机制的方案。当前仍使用自研 Loop 和 SQLite 会话存储；JSONL 是迁移方向，尚未实施。
+> 原后续开发计划已暂停。M0 验证已提交，M1 完成项目业务分层，待用户检查；当前生产对话仍使用自研 Loop 和 SQLite，pi JSONL 尚未切换。
 
 ## 1. 范围与读图规则
 
 本文依次说明系统运行位置、模块与源码的对应、任务执行顺序、数据归属，以及 Agent 迁移需要讨论的边界。
 
-- 总览只画 12 个大模块与主要使用关系，共享支持省略重复连线；不展开内部类或分层。
+- 总览只画主要模块与使用关系，共享支持省略重复连线；不展开内部类或分层。
 - 包依赖图表示生产源码的直接引用，包含类型引用，不包含测试依赖。
 - 模块图进一步展开实际代码，流程图表示当前执行顺序；候选方案不混入现状图。
 - 源码链接指向文件与关键符号，不使用容易随编辑失效的行号。
 
 产品行为见 [PRD](./PRD.md)，实施优先级见[开发计划](./DEVELOPMENT_PLAN.md)，完整字段见[数据库设计](./DATABASE_DESIGN.md)。[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)记录目标方案，不能作为当前运行结构的说明。
 
-本次是源码与已有测试的静态调研，不是性能测量或安装版人工验收。本文记录的接线差异不在本轮修改业务代码。
+本文同步 M1 后的实际源码边界；不代表性能测量或安装版人工验收。M1 未改界面布局、数据库 Schema 或生产 Agent 执行机制。
 
 ## 2. 大模块与主要关系
 
-CleoDoc 是模块化单体。总览采用与仓库对应的 12 个大模块，每个模块只出现一次，不展开内部类、进程或分层。
+CleoDoc 是模块化单体。总览采用与仓库对应的主要模块，每个模块只出现一次，不展开内部类、进程或分层。
 
 箭头表示主要使用关系：上游模块使用下游模块的能力。两个应用入口共用相同的 Core；应用入口组的连线由各自宿主代码完成，Desktop Renderer 不直接访问这些 package。config 与 contracts 属于共享支持，放在图中单列，省略多条重复依赖线。完整直接引用仍见第 3.1 节。
 
@@ -33,8 +33,8 @@ flowchart TB
     end
 
     AGENT["agent<br/>Loop、Context、Tool、压缩、Chat 服务"]
-    PROJECT["project<br/>项目与文档业务系统"]
-    KNOWLEDGE["knowledge<br/>资料管理"]
+    PROJECT["project<br/>项目、文档、资料与检索用例"]
+    MATERIAL["material<br/>资料领域规则与索引能力"]
     PROVIDERS["model-providers<br/>模型接入"]
     INGESTION["document-ingestion<br/>文档解析与切片"]
     RAG["rag<br/>Local RAG 系统"]
@@ -43,18 +43,19 @@ flowchart TB
 
     APPS --> AGENT
     APPS --> PROJECT
-    APPS --> KNOWLEDGE
+    APPS --> MATERIAL
     AGENT --> PROVIDERS
     AGENT --> PROJECT
-    AGENT --> KNOWLEDGE
     AGENT --> DATABASE
-    KNOWLEDGE --> INGESTION
-    KNOWLEDGE --> RAG
-    KNOWLEDGE --> DATABASE
-    PROJECT --> DATABASE
+    MATERIAL --> INGESTION
+    MATERIAL --> RAG
+    MATERIAL --> DATABASE
+    PROJECT --> MATERIAL
+    PROJECT --> INGESTION
     INGESTION --> CDM
 
     subgraph SHARED["共享支持：省略各模块到此处的依赖线"]
+        FILESYSTEM["filesystem<br/>路径边界与原子写入"]
         CONFIG["config<br/>软件配置管理"]
         CONTRACTS["contracts<br/>公共类型、Schema、错误契约"]
     end
@@ -62,13 +63,13 @@ flowchart TB
 
 主要关系可以按三个工作流理解：
 
-- **对话与创作**：应用入口 → agent → model-providers；agent 通过 project 操作文档，通过 knowledge 使用资料，并通过 database 保存会话、Session 和调用记录。
-- **资料处理与检索**：应用入口 → knowledge → document-ingestion / rag / database；document-ingestion 用 cdm 表达临时文档结构，rag 提供本地模型能力、融合与证据选择，database 保存索引和向量。
-- **项目与文档**：应用入口 → project → 项目文件与 database；安全文件访问位于 project，文件节点不额外画入模块图。
+- **对话与创作**：应用入口 → agent → model-providers；agent 通过 project 的文档与资料查询用例使用作品和资料，并通过 database 保存会话、Session 和调用记录。
+- **资料处理与检索**：应用入口 → project 资料用例 → material / document-ingestion；material 适配 rag / database；document-ingestion 用 cdm 表达临时文档结构，rag 提供本地模型能力、融合与证据选择，database 保存索引和向量。
+- **项目与文档**：应用入口 → project → 项目文件与 database；安全文件访问位于共享 filesystem，项目数据库由宿主注入。
 
-project 的“业务系统”在现有代码中具体指项目清单、项目数据库生命周期、作品文档操作与安全文件访问，并不是全部领域服务的统一总入口。database 封装持久化相关业务操作；模型、资料导入和 Agent 流程仍由其他模块组织。
+project 负责项目生命周期、文档操作、资料导入/删除/索引编排和资料查询用例。资料管理、分页、检索及上下文读取统一由 MaterialService 提供，Desktop 与 Agent Tool 复用该服务；不按调用入口另建资料服务。material 提供资料规则、解码、Tokenizer 与索引能力，database 提供实际持久化。自研 ChatService 暂留 agent，待 M4 替换；新项目用例不依赖旧 Agent。
 
-这是一张主要协作图：agent → knowledge 表示通过宿主注入服务使用知识能力，不是直接构造 KnowledgeToolService。CLI 已接线，Desktop 当前未注入，见第 5.3 节。knowledge 也使用 project 的路径与安全文件能力，为保持总览简洁，该辅助关系在第 3.1 节的直接引用图展开。
+CLI 向旧 Agent 注入 project 中的 MaterialService，Desktop 当前仍未注入，见第 5.3 节。应用入口对 material 的直接引用用于创建适配器；Desktop 的资料业务流程通过 project 执行。
 
 ### 2.1 进程与线程
 
@@ -94,10 +95,11 @@ project 的“业务系统”在现有代码中具体指项目清单、项目数
 flowchart LR
     AG["agent"] --> DB["database"]
     AG --> PR["project"]
-    AG -.->|"KnowledgeToolService 类型"| KN["knowledge"]
-    PR --> DB
+    PR --> KN["material"]
+    PR --> FS["filesystem"]
+    PR --> ING["document-ingestion"]
     KN --> DB
-    KN --> PR
+    KN --> FS
     KN --> ING["document-ingestion"]
     KN --> RAG["rag"]
     ING --> CDM["cdm"]
@@ -105,9 +107,9 @@ flowchart LR
     CONTRACTS["contracts：公共类型、Schema、错误码"]
 ```
 
-agent、config、database、knowledge、model-providers、project、rag 直接引用 contracts。CDM 与 Document Ingestion 不依赖业务 contracts；后者只依赖 CDM 和自己定义的 Tokenizer 接口。
+agent、config、database、filesystem、material、model-providers、project、rag 直接引用 contracts。CDM 与 Document Ingestion 不依赖业务 contracts；后者只依赖 CDM 和自己定义的 Tokenizer 接口。
 
-静态引用与运行注入需要区别：agent 不直接 import model-providers/config；ChatService 接收 contracts 中的 ModelMessageSender，由宿主注入 ProviderService。rag 不依赖 database；向量 SQLite Adapter 位于 database，检索编排位于 knowledge。
+静态引用与运行注入需要区别：agent 不直接 import model-providers/config；ChatService 接收 contracts 中的 ModelMessageSender，由宿主注入 ProviderService。rag 不依赖 database；向量 SQLite Adapter 位于 database，检索算法和索引适配位于 material，项目检索用例位于 project。
 
 ### 3.2 模块与代码对应表
 
@@ -117,16 +119,17 @@ agent、config、database、knowledge、model-providers、project、rag 直接�
 | Desktop | [main/index.ts](../apps/desktop/src/main/index.ts)、[App.tsx](../apps/desktop/src/renderer/src/App.tsx) | 桌面进程组合、系统交互、共享文档工作区、资料管理、聊天、设置与主题。 |
 | contracts | [src/index.ts](../packages/contracts/src/index.ts) | Project、Conversation、Session、模型请求/事件、Source、Chunk、检索、VectorIndex 与稳定错误码。Tool 执行接口当前在 agent 包内。 |
 | config | [software-config-service.ts](../packages/config/src/software-config-service.ts)、[software-config-runtime.ts](../packages/config/src/software-config-runtime.ts)、[app-state-service.ts](../packages/config/src/app-state-service.ts) | 默认 YAML 与用户覆盖、校验回退、只读配置快照；当前项目、最近目录/项目和主题偏好。 |
-| project | [project-service.ts](../packages/project/src/project-service.ts)、[document-service.ts](../packages/project/src/document-service.ts) | 项目清单与目录、数据库生命周期、Markdown CRUD、Markdown/TXT 阅读和目录监听。 |
+| project | [project-service.ts](../packages/project/src/project-service.ts)、[project-runtime.ts](../packages/project/src/project-runtime.ts)、[document-service.ts](../packages/project/src/document-service.ts)、[material-service.ts](../packages/project/src/material-service.ts) | 项目清单与注入存储生命周期；文档 CRUD/阅读；资料业务、检索、项目隔离、任务关闭和导入历史。 |
+| filesystem | [safe-path.ts](../packages/filesystem/src/safe-path.ts)、[atomic-file.ts](../packages/filesystem/src/atomic-file.ts) | 项目路径边界、符号链接拒绝和原子文件写入，供 project 与 material 共享。 |
 | database | [project-database.ts](../packages/database/src/project-database.ts)、[src/index.ts](../packages/database/src/index.ts) | SQLite、写入队列、短事务、Schema v12/迁移；会话、指令、审计、资料、Chunk 和向量 Repository。 |
 | agent | [chat-service.ts](../packages/agent/src/chat-service.ts)、[tool](../packages/agent/src/tool/) | 自研 Loop、消息保存编排、上下文与预算、Tool 发现/加载/审批/执行、压缩、历史查询。 |
 | model-providers | [provider-service.ts](../packages/model-providers/src/provider-service.ts)、[openai-compatible-provider.ts](../packages/model-providers/src/openai-compatible-provider.ts) | 当前模型与能力、凭据消费、执行快照、Provider 缓存、HTTP/SSE、错误和超时。 |
-| knowledge | [material-service.ts](../packages/knowledge/src/material-service.ts)、[material-indexer.ts](../packages/knowledge/src/material-indexer.ts)、[knowledge-tool-service.ts](../packages/knowledge/src/knowledge-tool-service.ts) | 资料事实文件与元数据、投影同步、解析/索引编排、检索、面向模型的资料投影和范围校验。 |
+| material | [material-capabilities.ts](../packages/material/src/material-capabilities.ts)、[material-indexer.ts](../packages/material/src/material-indexer.ts)、[material-validation.ts](../packages/material/src/material-validation.ts) | 资料领域规则与编码；组合资料存储、上下文读取及索引能力；不创建 ProjectService 或项目数据库，不依赖 project。 |
 | document-ingestion | [parse-document.ts](../packages/document-ingestion/src/parse-document.ts)、[chunk-document.ts](../packages/document-ingestion/src/chunk-document.ts)、[language-detection.ts](../packages/document-ingestion/src/language-detection.ts) | 已解码 TXT/Markdown → 临时 CDM、节点 UTF-8 范围、语言检测、Tokenizer 约束下的结构切片和 ChunkDraft。 |
 | cdm | [src/index.ts](../packages/cdm/src/index.ts)、[draft-schema.ts](../packages/cdm/src/draft-schema.ts) | 严格 XML、draft-1 Schema、Node/Mark、随机 Node ID、遍历、文字提取与序列化；不处理文件、数据库或审批。 |
 | rag | [hybrid-retrieval.ts](../packages/rag/src/hybrid-retrieval.ts)、[node-llama-cpp-embedding.ts](../packages/rag/src/node-llama-cpp-embedding.ts)、[embedding-worker-task.ts](../packages/rag/src/embedding-worker-task.ts) | RRF 融合、范围去重和预算选择；GGUF 模型定义、Tokenizer/推理、Worker 协议与批次调度。 |
 
-当前没有 packages/versioning、packages/diff，也未实现 TipTap、正式 CDM v1、Draft、ChangeSet、知识图或阶段 Agent。生产 Provider 只有 OpenAI-compatible，Fake Provider 用于测试；根依赖未引入 pi SDK。
+当前没有 packages/versioning、packages/diff，也未实现 TipTap、正式 CDM v1、Draft、ChangeSet、知识图或阶段 Agent。生产 Provider 只有 OpenAI-compatible，Fake Provider 用于测试；根依赖已锁定 pi SDK，只有 M0 独立验证入口使用，尚未接入生产对话。
 
 产品规划中的 Markdown/JSON 资产，不等于 DocumentService 支持任意 JSON CRUD：该服务写入和传统文档 Tool 限定 `.md`，Desktop 阅读扩展到 `.md`、`.txt`。
 
@@ -154,7 +157,10 @@ flowchart TB
     IPC --> RUNTIME["DesktopProjectRuntime"]
     IPC --> CHATAPP["DesktopChatService"]
     IPC --> LLM["DesktopLlmSettingsService"]
-    RUNTIME --> TRACK["DesktopMaterialImportTracker"]
+    RUNTIME --> SERVICE["project / ProjectService"]
+    SERVICE --> SCOPE["project / ProjectRuntime"]
+    SCOPE --> MATERIAL["MaterialService"]
+    MATERIAL --> TRACK["MaterialImportTracker"]
 ```
 
 | 代码入口 | 职责与状态所有权 |
@@ -166,24 +172,24 @@ flowchart TB
 | [desktop-api.ts](../apps/desktop/src/shared/desktop-api.ts)、[preload/index.ts](../apps/desktop/src/preload/index.ts) | channel、DTO、Zod Schema、API 类型与数据校验，隐藏 ipcRenderer。 |
 | [desktop-ipc.ts](../apps/desktop/src/main/desktop-ipc.ts) | 校验主窗口/主 Frame，注册 handler、打开系统选择器/确认框、转发事件、投影安全错误；目前仍集中实现。 |
 | [DesktopChatService](../apps/desktop/src/main/desktop-chat-service.ts) | 校验 Conversation、调用 Core、转换 ModelEvent，保存按请求关联的待审批 Promise。 |
-| [DesktopProjectRuntime](../apps/desktop/src/main/desktop-project-runtime.ts) | 项目串行队列、候选初始化、服务组合、文档监听、项目绑定任务与关闭释放。 |
-| [DesktopMaterialImportTracker](../apps/desktop/src/main/desktop-material-import-tracker.ts)、[useMaterialImports](../apps/desktop/src/renderer/src/hooks/useMaterialImports.ts) | Main 保存当前项目最近 50 条导入记录；Renderer 消费快照并维护展开/确认状态，不持久化。 |
+| [DesktopProjectRuntime](../apps/desktop/src/main/desktop-project-runtime.ts) | 应用状态保存、技术依赖注入、窗口监听和 DTO 投影；创建、打开、切换及关闭委托 ProjectService，资料导入与索引编排委托 MaterialService。 |
+| [MaterialService](../packages/project/src/material-service.ts)、[MaterialImportTracker](../packages/project/src/material-import-tracker.ts)、[useMaterialImports](../apps/desktop/src/renderer/src/hooks/useMaterialImports.ts) | project 在内存保存当前打开作用域的最近 50 条导入记录；Main 转发当前作用域快照，Renderer 管理展开/确认状态，不持久化。 |
 
 ### 4.2 项目资源生命周期
 
-ProjectService 是共享数据库连接的所有者。Desktop 的 ActiveProject 保存 ProjectService、DocumentService、MaterialService、ChatService、ConversationHistoryService、任务 Map、取消控制器和监听释放函数。
+ProjectService 统一负责创建、打开、切换与关闭；open 返回 ProjectRuntime，createAndOpen 提供创建后打开的用例。它通过注入函数打开存储、创建资料能力并接入宿主服务，不引用具体数据库、Agent 或窗口实现。ProjectRuntime 持有项目、共享存储、文档与资料服务，管理任务、取消和资源释放；每次打开创建独立实例。MaterialService 负责资料导入、索引编排、运行期导入历史和失败清理，关闭服务时清空历史。Desktop 的 ActiveProject 类型只是该 Runtime 的类型别名，窗口监听与暂留的旧 Chat/Conversation 通过宿主服务工厂接入。
 
-`replaceActiveProject()` 先完整打开候选并保存应用状态，再替换活动引用、释放旧项目。准备期间可能同时存在新旧资源；稳定运行时只暴露一个活动项目。因此实际不是“先关闭旧连接，再尝试打开新项目”。
+ProjectService 串行处理生命周期操作：先准备候选 Runtime，再调用注入的激活前回调保存应用状态；成功后发布活动实例并关闭旧实例。准备失败只回收候选，原项目继续可用。Desktop 不持有另一套活动项目状态，也不编排数据库和业务服务的关闭顺序。
 
-释放顺序为：发出取消 → 停止 manuscript 监听 → 等待已跟踪任务 settled → 关闭 ChatService → 关闭 MaterialService → ProjectService 关闭数据库。导入中的切换/退出另有[护栏](../apps/desktop/src/main/desktop-import-guard.ts)。
+释放顺序为：ProjectRuntime 停止接收任务并发出取消 → 等待已跟踪任务 settled → 关闭注入的宿主资源（manuscript 监听、旧 ChatService），再关闭 MaterialService 和共享数据库。排队但尚未开始的任务不会在关闭后执行；Main 的监听回调只接受当前作用域。导入中的切换/退出另有[护栏](../apps/desktop/src/main/desktop-import-guard.ts)。
 
 `startTask()` 返回内部 cancel 句柄，`runChatTask()` 仅返回 Promise。白名单 API 当前没有聊天取消、Session 列表、预算或压缩通道，内部 AbortController 不等于这些功能已向用户开放。
 
 ### 4.3 CLI 组合与额外编排
 
-[main.ts](../apps/cli/src/main.ts) 与 [command-context.ts](../apps/cli/src/commands/command-context.ts) 建立命令环境。[chat-command.ts](../apps/cli/src/commands/chat-command.ts) 打开 ProjectService、KnowledgeToolService、ChatService 和可选 Debug Logger，再按所有权反序关闭。
+[main.ts](../apps/cli/src/main.ts) 与 [command-context.ts](../apps/cli/src/commands/command-context.ts) 建立命令环境。[chat-command.ts](../apps/cli/src/commands/chat-command.ts) 通过 ProjectService 打开 Runtime 并复用其中的 MaterialService，再接入旧 ChatService 和可选 Debug Logger，按所有权关闭资源。
 
-[interactive-chat.ts](../apps/cli/src/commands/interactive-chat.ts) 承担会话选择、/read、项目指令历史、Session 列表、上下文预检与压缩调度。[send-chat-message.ts](../apps/cli/src/commands/send-chat-message.ts) 绑定中断信号、显示 Reasoning/Content；[ChatInputController](../packages/agent/src/chat-input-controller.ts) 保留压缩期间草稿并阻止提交。因此迁移范围还包含 CLI 编排，不能只替换 agent 目录。
+[interactive-chat.ts](../apps/cli/src/commands/interactive-chat.ts) 承担会话选择、/read、项目指令历史、Session 列表、上下文预检与压缩调度。[send-chat-message.ts](../apps/cli/src/commands/send-chat-message.ts) 绑定中断信号、显示 Reasoning/Content；[ChatInputController](../packages/agent/src/chat-input-controller.ts) 保留压缩期间草稿并阻止提交。这些是待删除的旧 CLI 编排。本轮仅调整必要的导入和依赖装配，不为 CLI 增加功能；最终在 M7 删除入口。
 
 ## 5. 自研 Agent 内部结构
 
@@ -203,11 +209,11 @@ flowchart TB
     CAT --> DOC["document-tools.ts"]
     CAT --> INS["project-instructions-tools.ts"]
     CAT --> HIST["conversation-history-tools.ts"]
-    CAT -.->|"注入 knowledge 时注册"| KT["knowledge-tools.ts"]
+    CAT -.->|"注入 material 时注册"| KT["material-tools.ts"]
     DOC --> DS["DocumentService"]
     INS --> IR["ProjectInstructionRepository"]
     HIST --> SR["SessionRepository"]
-    KT --> KS["KnowledgeToolService"]
+    KT --> KS["MaterialService"]
     CHAT --> CR["ConversationRepository"]
     CHAT --> SR
     CHAT --> IR
@@ -257,12 +263,12 @@ Catalog 不保存 Conversation 授权，Runtime 不持有 Session ID。压缩不
 | set_project_instructions | 同上 | catalog / ask | 注册 | 注册 |
 | search_conversation_history | [conversation-history-tools.ts](../packages/agent/src/tool/conversation-history-tools.ts) | catalog / auto | 注册 | 注册 |
 | read_conversation_message | 同上 | catalog / auto | 注册 | 注册 |
-| list_materials | [knowledge-tools.ts](../packages/agent/src/tool/knowledge-tools.ts) | full / auto | 注册 | 未注入 |
-| search_knowledge | 同上 | full / auto | 注册 | 未注入 |
+| list_materials | [material-tools.ts](../packages/agent/src/tool/material-tools.ts) | full / auto | 注册 | 未注入 |
+| search_materials | 同上 | full / auto | 注册 | 未注入 |
 | read_material_context | 同上 | catalog / auto | 注册 | 未注入 |
 | project_tool_catalog | [project-tool-catalog.ts](../packages/agent/src/tool/project-tool-catalog.ts) | full / auto | 可用 | 可用 |
 
-CLI 显式打开 KnowledgeToolService，以 `{ knowledge, provider }` 注入。Desktop.createActiveProject 当前仅以 `{ provider }` 打开 ChatService，独立 MaterialService 没有自动进入 Catalog。Catalog 只有 knowledge 非空才注册三个知识 Tool。
+CLI 从 ProjectRuntime 取得 MaterialService，以 `{ material, provider }` 注入。Desktop 的宿主服务工厂当前仅以 `{ provider }` 打开旧 ChatService，独立 MaterialService 没有自动进入 Catalog。Catalog 只有 material 非空才注册三个资料 Tool。
 
 所以当前是 **11 个业务 Tool 加一个 Catalog 已实现，Desktop 注册其中 8 个业务 Tool 加 Catalog**。旧文档“Desktop 模型已调用 RAG Tool”的描述与本次源码接线不一致；本文不据此推定过去验收使用的运行版本。
 
@@ -277,7 +283,7 @@ sequenceDiagram
     participant DB as Conversation/Session Repository
     participant P as ProviderService/ModelExecution
     participant T as ProjectToolRuntime
-    participant S as 文档、知识或指令服务
+    participant S as 文档、资料或指令服务
     H->>C: send(projectId, conversationId?, prompt, signal)
     C->>P: createExecution 冻结配置
     C->>DB: 创建/读取 Conversation，取得初始或当前 Session
@@ -347,13 +353,14 @@ CLI 的 [EnvironmentProviderCredentialStore](../packages/model-providers/src/pro
 
 ## 7. 资料、文档协议与本地 RAG
 
-### 7.1 知识系统模块图
+### 7.1 资料处理模块图
 
 ```mermaid
 flowchart TB
-    HOST["CLI / DesktopProjectRuntime"] --> MAT["MaterialService"]
-    TOOL["knowledge-tools.ts"] --> KTS["KnowledgeToolService"]
-    KTS --> MAT
+    HOST["DesktopProjectRuntime"] --> SERVICE["project / ProjectService"]
+    SERVICE --> SCOPE["project / ProjectRuntime"]
+    SCOPE --> MAT["project / MaterialService"]
+    TOOL["material-tools.ts"] --> MAT
     MAT --> FILE["material-files / text-decoding / material-validation"]
     MAT --> MR["MaterialRepository：Source 投影"]
     MAT --> PARSE["parseDocument / detectDocumentLanguages"]
@@ -361,18 +368,18 @@ flowchart TB
     MAT --> IDX["MaterialIndexer"]
     IDX --> CHUNK["chunkDocument：ChunkDraft + 字节范围"]
     IDX --> POOL["MaterialTokenizerPool"]
-    IDX --> KR["KnowledgeChunkRepository：Chunk、Exact、FTS"]
+    IDX --> KR["MaterialChunkRepository：Chunk、Exact、FTS"]
     IDX --> VE["SqliteVectorIndex：精确余弦"]
     IDX --> FUSION["fuseAndSelectHybridResults：RRF 与预算"]
     IDX --> EI["MaterialEmbeddingIndexer"]
     EI --> WORKER["runEmbeddingWorkerTask / embedding-worker"]
     EI --> ER["ChunkEmbeddingRepository：待生成与防陈旧写回"]
-    MAT --> CTX["KnowledgeContextRepository：相邻 Chunk"]
+    MAT --> CTX["MaterialContextRepository：相邻 Chunk"]
     POOL --> MODEL["注入的模型能力：GGUF Tokenizer 与推理"]
     WORKER --> GGUF["Worker 自行打开 NodeLlamaCppEmbeddingRuntime"]
 ```
 
-模型能力由应用组合层注入；跨 Worker 的是模型定义与任务数据，不是宿主 JavaScript 对象。Document Ingestion 只消费 Tokenizer 接口，不直接引用 node-llama-cpp。
+图中 project 到资料 Repository、上下文读取与索引器的调用均通过注入的 MaterialCapabilities，不是 project 导入数据库实现。旧 CLI 暂时直接调用 MaterialService。模型能力由应用组合层注入；跨 Worker 的是模型定义与任务数据，不是宿主 JavaScript 对象。Document Ingestion 只消费 Tokenizer 接口，不直接引用 node-llama-cpp。
 
 ### 7.2 实际摄取顺序
 
@@ -380,7 +387,7 @@ flowchart TB
 2. addContent 检查 Hash。不同 title/目标文件通过检查但内容重复时返回已有 Source、created=false，并非所有重复内容都报错。
 3. 写入新资料前解析 CDM、检测语言、使用主语言 GGUF Tokenizer 生成 ChunkDraft。解析或切片失败时尚未提交新事实文件。
 4. 安全写入资料副本、Source JSON、临时 CDM，再 upsert Source、写切片预览和替换 Chunk/FTS；失败尝试回滚本次文件与投影。这是补偿流程，不是跨存储事务。
-5. Desktop.importMaterial 在新资料建立后单独 embedIndex；它按语言处理项目全部待生成向量，不只按新 Source ID 过滤。Embedding 失败可保留已落盘资料，由导入历史提供清理。
+5. MaterialService.importMaterial 在新资料建立后调用 embedIndex；它按语言处理项目全部待生成向量，不只按新 Source ID 过滤。Embedding 失败可保留已落盘资料，由导入历史提供清理。
 
 状态阶段 sync → extract → chunk → embed 只是粗粒度进展，不表示每阶段已持久化。导入不提供 UI 取消/重试；历史最多 50 条，关闭或切换项目清空。
 
@@ -392,7 +399,7 @@ MaterialService.searchHybrid 进入 MaterialIndexer.searchHybrid，先同步资�
 
 向量为归一化 Float32 Little-Endian BLOB。database/sqlite-vector-index.ts 使用 sqlite-vec 精确余弦，没有 vec0、ANN 或独立向量数据库。批次写回通过 [ChunkEmbeddingRepository](../packages/database/src/chunk-embedding-repository.ts) 核对原始快照，过期结果丢弃。
 
-KnowledgeToolService 将结果压成 title + chunkId + content，校验项目、资料 title、索引状态和邻接归属。Source UUID、Hash、绝对路径、距离和排序诊断不进入模型结果。普通检索不持久化；实际发给模型的证据保存在版本化 Tool Result Message。
+MaterialService 将结果压成 title + chunkId + content，校验项目、资料 title、索引状态和邻接归属。Source UUID、Hash、绝对路径、距离和排序诊断不进入模型结果。普通检索不持久化；实际发给模型的证据保存在版本化 Tool Result Message。
 
 ### 7.4 CDM 当前边界
 
@@ -418,7 +425,7 @@ flowchart TB
         AUDIT["model_calls / compaction_job_model_call_mapping"]
         INST["project_instruction_revisions"]
         SOURCES["sources"]
-        CHUNKS["knowledge_chunks / knowledge_chunk_fts"]
+        CHUNKS["material_chunks / material_chunk_fts"]
         VECTOR["embedding_models / chunk_embeddings"]
         HISTORY["conversation_message_fts"]
         CHAT --> HISTORY
@@ -445,7 +452,7 @@ SQLite 内部箭头是关联或派生方向，不是完整外键图。
 | 摘要、冻结边界、压缩状态 | compaction_jobs 与 Session 继承关系 | 不能假定无损重算，完整原消息仍保留。 |
 | 当前项目指令及历史 | project_instruction_revisions | 不能；作品项目内 AGENTS.md 不被导入。 |
 | 模型身份/选项/用量/状态 | model_calls 与压缩映射 | 不能，不保存完整响应。 |
-| Source 投影、Chunk、FTS、向量 | SQLite 知识表 | 可按当前事实文件、算法与模型重建；资料变化后的旧 Chunk 引用继承未决。 |
+| Source 投影、Chunk、FTS、向量 | SQLite 资料表 | 可按当前事实文件、算法与模型重建；资料变化后的旧 Chunk 引用继承未决。 |
 | 临时 CDM、切片检查 JSON | .cleo/derived | 可以，不是检索读取源。 |
 | UI 草稿、流缓冲、临时授权、导入历史 | 进程内存 | 不持久化，不能承诺重启恢复。 |
 
@@ -461,8 +468,8 @@ SQLite 内部箭头是关联或派生方向，不是完整外键图。
 | [model-call-repository.ts](../packages/database/src/model-call-repository.ts) | 每次模型 begin/finish、压缩调用关联、未完成调用恢复。 |
 | [project-instruction-repository.ts](../packages/database/src/project-instruction-repository.ts) | 追加式指令 Revision、恢复、并发检查。 |
 | [material-repository.ts](../packages/database/src/material-repository.ts) | Source 同步、唯一 title/Hash、删除。 |
-| [knowledge-chunk-repository.ts](../packages/database/src/knowledge-chunk-repository.ts) | Chunk 替换、索引状态、Exact/FTS、FTS 重建。 |
-| [knowledge-context-repository.ts](../packages/database/src/knowledge-context-repository.ts) | 当前项目 Source/Chunk 相邻上下文。 |
+| [material-chunk-repository.ts](../packages/database/src/material-chunk-repository.ts) | Chunk 替换、索引状态、Exact/FTS、FTS 重建。 |
+| [material-context-repository.ts](../packages/database/src/material-context-repository.ts) | 当前项目 Source/Chunk 相邻上下文。 |
 | [chunk-embedding-repository.ts](../packages/database/src/chunk-embedding-repository.ts)、[sqlite-vector-index.ts](../packages/database/src/sqlite-vector-index.ts) | 模型、待生成向量、版本校验写回、覆盖与精确检索。 |
 
 ProjectDatabase 使用 WAL、外键、busy_timeout、synchronous=FULL、单写队列与 BEGIN IMMEDIATE 短事务。查询同步执行，模型调用/解析不在写事务中。新库直接创建 v12，支持完整 v8–v11 顺序升级，拒绝更旧和未来版本。版本门禁不代表损坏库能自动修复；Desktop 打开另执行 quickCheck。
@@ -478,7 +485,7 @@ Message 有禁止 UPDATE 的 Trigger，FTS 使用 External Content。Reasoning �
 ├─ materials/                   导入 UTF-8 副本
 ├─ sources/metadata/            可移植 Source JSON
 └─ .cleo/
-   ├─ project.sqlite            会话、指令、审计、知识投影
+   ├─ project.sqlite            会话、指令、审计、资料投影
    ├─ derived/documents/        可重建临时 CDM
    ├─ derived/chunks/           可重建切片检查 JSON
    ├─ logs/                    显式开启的 CLI Debug
@@ -494,7 +501,7 @@ Message 有禁止 UPDATE 的 Trigger，FTS 使用 External Content。Reasoning �
 
 默认 YAML/GGUF 在应用资源目录，由宿主解析。当前没有 .cleo/agent/sessions/*.jsonl 权威存储，不把候选目录混进现状。
 
-[atomic-file.ts](../packages/project/src/atomic-file.ts) 使用同目录临时文件、文件 sync、rename 和可用时目录 sync。[safe-path.ts](../packages/project/src/safe-path.ts) 拒绝绝对路径、路径穿越和符号链接；模型不能通过 Tool Input 指定 Project ID。文件与数据库无法用一个 SQLite 事务同时提交，资料流程靠有序写入与补偿处理失败。
+[atomic-file.ts](../packages/filesystem/src/atomic-file.ts) 使用同目录临时文件、文件 sync、rename 和可用时目录 sync。[safe-path.ts](../packages/filesystem/src/safe-path.ts) 拒绝绝对路径、路径穿越和符号链接；模型不能通过 Tool Input 指定 Project ID。文件与数据库无法用一个 SQLite 事务同时提交，资料流程靠有序写入与补偿处理失败。
 
 ## 9. 面向 pi 迁移的现有边界清单
 
@@ -509,8 +516,8 @@ Message 有禁止 UPDATE 的 Trigger，FTS 使用 External Content。Reasoning �
 | JSONL 会话事实源 | Conversation/Session/Message Repository、历史 FTS、Catalog 恢复 | Conversation 与框架 Session 如何映射，旧 ID、摘要、Tool 配对、搜索和重开如何迁移？ |
 | 会话外 SQLite | 项目指令、ModelCall、Source/Chunk/FTS/Embedding | 哪些继续保留，哪些变成可重建投影？会话改 JSONL 不代表删除整个数据库。 |
 | Provider 与凭据 | ProviderService、协议适配、安全存储 | 网络协议是否一起交给 pi，配置、超时、能力与逐次审计如何保持？ |
-| 作品与知识服务 | DocumentService、MaterialService、KnowledgeToolService、CDM、RAG | 如何让框架工具调用这些服务，同时不使领域服务反向依赖框架？ |
-| 宿主生命周期 | CLI 关闭、Desktop 候选切换/任务/审批释放 | 如何避免双引擎驱动同一会话，如何处理切换与中断中的写入？ |
+| 作品与资料服务 | DocumentService、MaterialService、CDM、RAG | 如何让框架工具调用这些服务，同时不使领域服务反向依赖框架？ |
+| 宿主生命周期 | ProjectService 切换/关闭、Runtime 任务释放与宿主审批释放 | 如何避免双引擎驱动同一会话，如何处理切换与中断中的写入？ |
 | 发行与依赖 | package.json、electron.vite.config.ts、打包脚本 | Node 要求、动态加载、Worker 和安装版如何验证？ |
 
 [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)统一记录目标架构、SDK 接入与验收要求，不代表生产链路已切换。M0 已在根依赖中锁定 pi SDK，验证代码位于 `packages/agent/src/pi-validation`，通过独立脚本运行，未从 agent 公共入口导出。当前 Desktop 仍运行自研 Agent 与 SQLite 会话；验证入口和结果见[开发计划](./DEVELOPMENT_PLAN.md#04-m0-交付记录)。
@@ -519,8 +526,8 @@ Message 有禁止 UPDATE 的 Trigger，FTS 使用 External Content。Reasoning �
 
 | 旧描述或容易产生的理解 | 本次核对结果 |
 | --- | --- |
-| 统一的 Application Services 模块 | 服务分布在 project、knowledge、agent、model-providers，由宿主组合。 |
-| Desktop 模型已使用 RAG Tool | 当前没有注入 KnowledgeToolService，CLI 已接入。 |
+| 全部业务已集中 | M1 已集中项目、文档、资料和检索用例；旧 Chat/Conversation 和 Provider 暂留原模块，待后续替换。 |
+| Desktop 模型已使用 RAG Tool | 当前没有注入 MaterialService，CLI 已接入。 |
 | ChatService 自动完成压缩闭环 | Core 提供能力，自动触发/提交门主要在 CLI，Desktop 未接线。 |
 | Exact、FTS、Vector 并行 | 当前顺序执行。 |
 | 创建 Conversation 就创建 Session | Repository 只建 Conversation，初始 Session 在 ChatService.send 创建/取得。 |
@@ -540,11 +547,11 @@ Message 有禁止 UPDATE 的 Trigger，FTS 使用 External Content。Reasoning �
 - 使用 TypeScript 和 Node.js 构建模块化单体；Core 不依赖 Electron、React、DOM 或浏览器存储。底层 package 不反向依赖 apps 或 UI。
 - 当前 CLI 与 Desktop 通过宿主装配使用 Core/Application Service；Renderer 不复制项目、数据库、RAG 或模型调用逻辑。后续 CLI 废弃按开发计划执行，不要求继续双端接入。
 - CDM、领域 JSON 和导入原始资料是目标可移植事实源；当前 Markdown/TXT 作品在明确的 CDM 过渡方案实施前按现状保存，不能静默改写。事实源和缓存的当前清单见第 8 节。
-- SQLite 保存索引、向量、知识投影、任务状态及部分不可重建运行记录，不能把整个数据库当作可删除缓存；作品和资料不得只有 SQLite BLOB 副本。
+- SQLite 保存索引、向量、资料投影、任务状态及部分不可重建运行记录，不能把整个数据库当作可删除缓存；作品和资料不得只有 SQLite BLOB 副本。
 - 索引损坏、Embedding 失败和应用中断不得损坏原始作品，派生缓存必须可重建。
-- 项目知识库完全隔离，禁止跨项目检索；个人资料只有经过显式链接才能被项目使用。
+- 项目资料库完全隔离，禁止跨项目检索；个人资料只有经过显式链接才能被项目使用。
 - 项目内资源访问必须解析并校验真实路径边界，防止路径穿越。显式选择的外部导入来源经导入边界读取，不授予工具任意外部文件访问。
 - 应用参数、项目文件、模型输出和 IPC 等外部输入边界使用 Zod 或等价显式 Schema 校验；Provider 不得静默切换模型或供应商。
 - 远程模型只接收当前任务选出的证据，不默认上传整个项目。凭据规则见[配置设计](./SOFTWARE_CONFIGURATION_DESIGN.md)，工具与保存规则见[Tool Call 设计](./TOOL_CALL_DESIGN.md)。
 
-现有包职责中 cdm 为协议、document-ingestion 为解析切片、project 为项目/文档服务、database 为 SQLite/Repository、knowledge 为资料服务、rag 为检索与模型适配、agent 为自研运行、model-providers 为当前模型接入，config/contracts 为共享支持。versioning/diff 属于未实施的原 v0.4 计划，不因目录规划成为本次迁移交付项。
+现有包职责中 cdm 为协议、document-ingestion 为解析切片、project 为项目/文档服务、database 为 SQLite/Repository、material 为资料服务、rag 为检索与模型适配、agent 为自研运行、model-providers 为当前模型接入，config/contracts 为共享支持。versioning/diff 属于未实施的原 v0.4 计划，不因目录规划成为本次迁移交付项。
