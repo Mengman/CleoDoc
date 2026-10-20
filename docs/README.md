@@ -1,6 +1,6 @@
 # CleoDoc 文档索引
 
-本目录记录 CleoDoc 的产品、当前实现和专题设计。v0.1 CLI 与 v0.2 Desktop 已完成，v0.3 已完成 UI 框架、页面迁移和资料导入进度/历史。原后续开发计划已暂停；pi 六边形目标架构已通过审核，当前进入技术细化与改造流程落实，代码尚未迁移。
+本目录记录 CleoDoc 的产品、当前实现和专题设计。v0.1 CLI 与 v0.2 Desktop 已完成，v0.3 已完成 UI 框架、页面迁移和资料导入进度/历史。原后续开发计划已暂停；pi 六边形目标架构已通过审核，M0 SDK 验证已实现、待用户检查，生产链路尚未迁移。
 
 ## 阅读顺序
 
@@ -38,7 +38,7 @@
 - 本地知识：TXT/Markdown 解析、Tokenizer 切片、FTS5、GGUF Embedding、sqlite-vec 精确向量检索和混合 RAG 已完成。
 - Agent：当前仍为自研 Tool Loop、Conversation Runtime 和 SQLite 会话；Core 具备压缩与 RAG Tool，CLI 已接入。Desktop 当前没有注入 KnowledgeToolService，也未接入压缩/上下文 UI，具体差异见技术架构。
 - 发布：CLI 跨平台打包与闭环、v0.2 Windows 安装验证按开发计划已有记录；v0.3 发布门未因文档调研而视为完成。
-- 迁移方向：使用 pi-coding-agent SDK 接管 Agent、Session、压缩与模型接入，会话事实源迁往 JSONL；数据库直接重构、抛弃遗留数据库数据并删除历史升级链路，不提供旧项目兼容。架构已通过，实施分 M0～M7；当前没有执行代码迁移。
+- 迁移方向：使用 pi-coding-agent SDK 接管 Agent、Session、压缩与模型接入，会话事实源迁往 JSONL；数据库直接重构、抛弃遗留数据库数据并删除历史升级链路，不提供旧项目兼容。实施分 M0～M7；M0 验证已实现，生产链路尚未切换，入口见开发计划。
 - 目标会话模型：统一使用 pi Session，不保留独立 Conversation 或压缩分段 Session；标题、身份与列表复用 pi，项目归属以项目目录和原生 custom 元数据核验。
 - 目标产品：后续废弃 CLI，新架构与新功能仅面向 Desktop；现状文档中的 CLI 为已有实现记录，不构成新功能兼容要求。
 

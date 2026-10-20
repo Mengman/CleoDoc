@@ -513,7 +513,7 @@ Message 有禁止 UPDATE 的 Trigger，FTS 使用 External Content。Reasoning �
 | 宿主生命周期 | CLI 关闭、Desktop 候选切换/任务/审批释放 | 如何避免双引擎驱动同一会话，如何处理切换与中断中的写入？ |
 | 发行与依赖 | package.json、electron.vite.config.ts、打包脚本 | Node 要求、动态加载、Worker 和安装版如何验证？ |
 
-[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)统一记录目标架构、SDK 接入与验收要求，不代表迁移完成。本轮不修改生产依赖、不切换会话事实源、不增加插件或 UI 入口。
+[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)统一记录目标架构、SDK 接入与验收要求，不代表生产链路已切换。M0 已在根依赖中锁定 pi SDK，验证代码位于 `packages/agent/src/pi-validation`，通过独立脚本运行，未从 agent 公共入口导出。当前 Desktop 仍运行自研 Agent 与 SQLite 会话；验证入口和结果见[开发计划](./DEVELOPMENT_PLAN.md#04-m0-交付记录)。
 
 ## 10. 代码现状与旧设计描述的差异
 

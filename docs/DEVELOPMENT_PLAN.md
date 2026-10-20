@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 架构审核 | 六边形、project 业务切片、集中 agent-tools、事件状态归属 | 已通过。 |
 | 技术细化 | 模块依赖、端口、数据归属、改造顺序、验收门 | 文档已编写；代码未实施。 |
-| M0 | 锁定 pi 制品，SDK/JSONL/权限与 Electron 最小验证 | 待开始；旧调研结果不替代锁定版本复验。 |
+| M0 | 锁定 pi 制品，SDK/JSONL/权限与 Electron 最小验证 | 已实现，待用户检查；入口与结果见第 0.4 节。 |
 | M1 | filesystem 抽取、依赖整理、project 用例与 scope | 待开始。 |
 | M2 | 数据库直接重构、删除历史升级链路、原生 pi Session 与元数据、指令存储、项目独占写入；删除独立 Conversation 层 | 待开始。 |
 | M3 | 集中工具、单次授权对象保存 args、无参 getAuthKey()、消息模板、公共目录检查与三种决定 | 待开始；[授权流程](./PI_AGENT_MIGRATION_DESIGN.md#63-已确认的授权流程)已确认，代码未实施。 |
@@ -33,7 +33,7 @@
 | M6 | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界 | 待开始；服务尚未选择。 |
 | M7 | 删除旧机制、model-providers 与 CLI，安装包验收 | 待开始。 |
 
-下一步从 M0 开始；M1 可先开展不依赖 SDK 的边界整理。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。Web 未落实时如需缩减交付范围，应明确调整计划，不能直接勾选完成。
+M0 已交付验证入口，等待用户检查，尚未开始 M1。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。Web 未落实时如需缩减交付范围，应明确调整计划，不能直接勾选完成。
 
 ### 0.2 里程碑交付与检查方式
 
@@ -102,6 +102,42 @@ M0～M4 先通过可重复运行的开发验证入口检查 SDK、业务和数�
 交付时在本节状态表更新为“已实现，待检查”或“已验收”，并提供：对应提交、启动/演示步骤、固定验收样例、预期结果、实际检查结果和剩余问题。自动检查通过与用户人工检查分别记录；尚无用户确认时，不代替用户标记人工验收通过。
 
 M0～M4 可以检查测试输出、实际文件和模块结构；M5～M7 必须提供可操作的 Desktop 成果。每阶段运行 format、lint、typecheck 及相关测试；仅结构搬迁不新增镜像测试。未通过的验收项保持可见，影响后续阶段时先解决，不以继续开发掩盖缺口。
+
+### 0.4 M0 交付记录
+
+2026-10-20：M0 验证入口已实现，待用户检查。生产 Desktop 仍使用旧 Agent，本阶段没有实施 M1、数据库重构或会话切换。
+
+**固定制品**：npm `@earendil-works/pi-coding-agent@1.3.0`、`@earendil-works/pi-ai@1.3.0`、`typebox@1.3.27`，由根 package.json 和 lockfile 固定；不引用本地 pi checkout。Node 最低要求随 SDK 提高为 22.19，当前实际验证为 Windows x64、Node 26.2.0 和 Electron 43.1.0 内置 Node 24.18.0，未实测最低版本及其他操作系统。
+
+检查入口：
+
+```sh
+npm run test:pi                 # 六项 SDK 集成验证
+npm run validate:pi             # Node 验证，保留 JSONL、损坏样例和 report.json
+npm run validate:pi:electron    # 编译后在无窗口的真实 Electron Main 进程运行同一套验证
+```
+
+后两个命令打印本次证据目录 `.npm-cache/pi-sdk-m0/node-*` 或 `electron-*`；目录被 Git 忽略，可直接检查其中的报告和项目文件。Electron 入口在 app ready 后加载 SDK；加载失败记录到本次目录的 electron-error.log，并以非零状态退出。
+
+| 检查项 | 已验证结果 |
+| --- | --- |
+| 资源与配置 | 放置项目/agent 目录中的扩展、skills、提示词、AGENTS 与设置干扰样例，均未载入；模型及工具来自显式配置，凭据与模型目录存储使用内存实现。 |
+| 工具执行 | 内置 read、自有 ToolDefinition、多轮与嵌套调用、tool_call 阻止、非法类型拒绝和流式文本一致性通过。 |
+| 取消 | abort 后等待 prompt 和 SDK 空闲，同一 Session 可以再次发送。 |
+| 存储与压缩 | 首条消息前不创建 JSONL；标题和项目标记使用原生条目；实际调用 SDK 摘要压缩，原始历史条目保留，重开后 sessionId、标题、归属标记和压缩记录可恢复并继续对话。 |
+| Electron | 真实 Main 进程完成相同六项验证，未打开产品窗口或调用远程模型。 |
+
+本阶段确定三项接入限制，并以探测样例保留：
+
+- **M3**：pi 的 cwd 不限制内置 read 访问外部路径；必须接入项目公共文件边界。探测仅读取隔离目录中的兄弟样例文件。
+- **M3**：tool_call 修改参数后不自动重新校验；CleoDoc 必须在最终执行边界校验实际参数，并保证授权对象对应最终目标。
+- **M2**：原生恢复静默跳过坏行，打开缺换行的半行文件还会追加换行。必须在调用原生 open 前验证 JSONL、保留损坏文件并报告错误，不能把 SDK 的容错当成完整恢复策略。
+
+实现位置：[宿主装配](../packages/agent/src/pi-validation/host.ts)、[工具探测](../packages/agent/src/pi-validation/tool-checks.ts)、[资源与会话探测](../packages/agent/src/pi-validation/session-checks.ts)、[集成测试](../packages/agent/src/pi-validation/pi-sdk-validation.test.ts)、[Electron 入口](../scripts/pi-validation-electron-main.mjs)。这些是 M0 验证代码，未从 agent 公共入口导出，不构成未来宿主或授权实现。
+
+本阶段未验证真实供应商兼容、生产 UI、安装包、磁盘满和断电恢复；分别按 M2、M4、M5、M7 的范围落实，不以 fake 模型结果代替。
+
+自动检查：六项 SDK 集成验证和 Node/Electron 验证通过；现有完整测试 53 个文件、216 项通过，Desktop 构建通过。完整测试在 Windows 沙箱中受文件系统权限限制，改在正常权限下运行相同测试通过，未调整业务安全检查或既有测试超时。
 
 ## 1. 版本策略
 

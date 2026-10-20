@@ -1,6 +1,6 @@
 # CleoDoc pi Agent 迁移设计
 
-> 日期：2026-10-20。状态：目标架构与第 6 节授权流程已确认，代码尚未迁移。
+> 日期：2026-10-20。状态：目标架构与第 6 节授权流程已确认；M0 验证已实现、待检查，生产链路尚未迁移。
 >
 > 本文统一维护迁移范围、架构、Session、工具授权和阶段验收。当前实现见[技术架构](./TECHNICAL_ARCHITECTURE.md)，任务状态见[开发计划](./DEVELOPMENT_PLAN.md)。接口工作命名和存储字段在相应阶段落实，不视为已发布能力。
 
@@ -303,9 +303,9 @@ M1 可先整理不依赖 SDK 的边界；M2 之后推进 M3/M4，二者通过后
 
 ## 10. 调研依据与验证边界
 
-旧调研报告使用 npm `@earendil-works/pi-coding-agent@1.3.0` 做过隔离原型；本地 checkout 标记为 `1.1.0`，不能混作同一制品保证。旧报告中的兼容迁移、Conversation、CLI 和早期审批建议已由本设计取代，不再保留历史分支。
+M0 已锁定 npm `@earendil-works/pi-coding-agent@1.3.0`、`@earendil-works/pi-ai@1.3.0` 和 `typebox@1.3.27`，使用公开导出，在 Node 和真实 Electron Main 进程完成验证。入口、证据和环境边界见[开发计划 M0 记录](./DEVELOPMENT_PLAN.md#04-m0-交付记录)。本地 checkout 标记为 `1.1.0`，不参与运行或作为制品保证。
 
-M0 固定 SDK、直接使用的依赖和 lockfile，复验公开导出、严格输入、嵌套调用、hook 改参、资源禁用、模型选择、JSONL 首次写入/损坏恢复以及 Electron 打包。这里只保留验证依据，不把历史原型或文档检查当作迁移验收。
+本次验证使用 createAgentSession、ModelRuntime、SettingsManager.inMemory、DefaultResourceLoader 的资源禁用选项、AgentSession.bindExtensions/prompt/abort/waitForIdle/compact，以及 SessionManager.create/open/list 和原生条目。确定需在 M3 增加最终参数与项目路径校验，在 M2 增加原生 open 前的 JSONL 完整性校验；SDK 会跳过坏行并可能修改缺换行的尾部。M0 没有验证安装包，打包与安装验收仍属于 M7。
 
 主要源码参考（旧调研固定 commit，升级须复验）：
 
