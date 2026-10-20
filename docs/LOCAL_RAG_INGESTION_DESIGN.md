@@ -12,6 +12,19 @@ TXT/Markdown 如何解析为临时 CDM、如何丢弃样式并生成纯文本 Ch
 
 ## 1. 设计目标
 
+### 模块边界与检索约束
+
+- 采用自研薄 RAG 编排，不让 LangChain.js 或 LlamaIndex.TS 内部对象成为领域模型或存储格式。
+- cdm 是不依赖 Project、Database、RAG、Agent、Electron、DOM 或 TipTap 的叶子协议包。
+- Document Ingestion 依赖 CDM 和注入的 Tokenizer，输出纯文本 ChunkDraft，不访问 SQLite 或 node-llama-cpp。
+- RAG Core 从纯文本 Chunk 开始，不解析或持久化 CDM。业务通过资料/检索用例使用 RAG，Agent 不直接获得 Repository；当前服务与 pi 目标用例归属分别见技术架构和迁移方案。
+- 检索先按项目、资料类型和访问范围过滤，融合全文与向量结果后去重，并在证据预算内组装仅含最终采用证据的 RetrievalContext。
+- 原设计提出全文与向量并行召回；当前代码顺序执行 Exact、FTS 和 Embedding/Vector，详见[技术架构第 7 节](./TECHNICAL_ARCHITECTURE.md#7-资料文档协议与本地-rag)。并行是设计目标，不是当前实现结论，本次文档整理不修改执行顺序。
+- 本地 GGUF 同时负责 Tokenize 和向量推理；归一化 Float32Array 以 Little-Endian BLOB 保存，sqlite-vec 通过可替换 VectorIndex 适配执行精确余弦检索。v0.1 不创建 vec0、不实现 ANN、不引入独立向量数据库。
+- 检索结果在内部可解释资料、原文范围、相关度和命中通道；测试覆盖精确名称、近义描述、正文召回、跨项目隔离和 RetrievalContext 组装。
+
+### 正确性目标
+
 CleoDoc 的 RAG 面向单机桌面应用以及未来可能的移动端、嵌入式设备，不依赖常驻服务器或独立向量数据库服务。设计必须满足：
 
 - 原始资料永远可以独立读取，索引损坏不会损坏资料。

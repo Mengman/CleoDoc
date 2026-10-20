@@ -1,294 +1,550 @@
-# CleoDoc 技术架构
+# CleoDoc 当前技术架构
 
-> 基线：v0.1 CLI MVP
+> 核对日期：2026-10-20。源码基点：`3b34aa13dfd86821453b5383f0c39433dd070d13`，并核对当前工作区。
 >
-> 下一目标：v0.2 Electron Desktop
+> 本文描述已有代码、运行链路与数据所有权，是讨论 pi Agent 迁移的现状基线。图中的模块对应实际目录、类或函数。
 >
-> 产品范围见 [PRD](./PRD.md)，实施顺序见[开发计划](./DEVELOPMENT_PLAN.md)，文档职责见[文档索引](./README.md)。
+> 原后续开发计划已暂停，当前先完成架构调研，再讨论以 pi 替代自研 Agent 通用机制的方案。当前仍使用自研 Loop 和 SQLite 会话存储；JSONL 是迁移方向，尚未实施。
 
-## 1. 架构目标
+## 1. 范围与读图规则
 
-CleoDoc 使用 TypeScript 构建本地优先的模块化单体。v0.1 已用 CLI 验证领域 Core；v0.2 在同一套 Application Service 上增加 Electron + React，只把已有能力 UI 化，不重写项目、数据库、RAG 或 Agent 逻辑。
+本文依次说明系统运行位置、模块与源码的对应、任务执行顺序、数据归属，以及 Agent 迁移需要讨论的边界。
 
-架构必须保证：
+- 总览只画 12 个大模块与主要使用关系，共享支持省略重复连线；不展开内部类或分层。
+- 包依赖图表示生产源码的直接引用，包含类型引用，不包含测试依赖。
+- 模块图进一步展开实际代码，流程图表示当前执行顺序；候选方案不混入现状图。
+- 源码链接指向文件与关键符号，不使用容易随编辑失效的行号。
 
-- 正文、资料和用户决定优先于聊天界面和索引缓存。
-- 项目文件与数据库失败时可恢复，不因模型或 Embedding 失败而损坏事实源。
-- 每个项目完全隔离；远程模型只接收当前任务允许的上下文。
-- Provider、向量后端、编辑器和 UI 都位于可替换边界后面。
-- v0.1 的 CLI 能独立发行；v0.2 Renderer 不获得本地基础设施权限。
+产品行为见 [PRD](./PRD.md)，实施优先级见[开发计划](./DEVELOPMENT_PLAN.md)，完整字段见[数据库设计](./DATABASE_DESIGN.md)。[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)记录目标方案，不能作为当前运行结构的说明。
 
-## 2. 架构不变量
+本次是源码与已有测试的静态调研，不是性能测量或安装版人工验收。本文记录的接线差异不在本轮修改业务代码。
 
-1. **Core 不依赖 UI。** `packages/*` 不依赖 Electron、React、TipTap、DOM 或 CLI。
-2. **Application Service 是入口。** CLI 和未来 Desktop 调用同一服务，不跨层直接拼 Repository。
-3. **文件与领域数据是事实源。** 当前作品是 Markdown/JSON，资料是保留名称和格式的 TXT/Markdown；CDM 是目标文档协议。SQLite 中的索引可以重建。
-4. **SQLite 是项目级运行与检索中心。** 一个项目目录包含一个 `.cleo/project.sqlite`，保存对话、Session、ModelCall、项目指令、Chunk、FTS 和向量。
-5. **远程调用最小披露。** Tool 不允许模型提供 Project ID；内部 Row ID、Source UUID、Hash、绝对路径和排序诊断不进入 LLM 可见 JSON。
-6. **异步工作不占用写事务。** 模型调用、解析、Tokenize、Embedding 和 Diff 在事务外执行；提交时使用短事务并再次校验来源版本。
-7. **Schema 校验位于边界。** CLI 参数、配置、事实文件、Tool 参数、Provider 数据和未来 IPC 都必须显式校验。
-8. **模型不静默切换。** Provider、模型、请求选项和用量通过 ModelCall 审计。
+## 2. 大模块与主要关系
 
-## 3. v0.1 系统结构
+CleoDoc 是模块化单体。总览采用与仓库对应的 12 个大模块，每个模块只出现一次，不展开内部类、进程或分层。
+
+箭头表示主要使用关系：上游模块使用下游模块的能力。两个应用入口共用相同的 Core；应用入口组的连线由各自宿主代码完成，Desktop Renderer 不直接访问这些 package。config 与 contracts 属于共享支持，放在图中单列，省略多条重复依赖线。完整直接引用仍见第 3.1 节。
 
 ```mermaid
 flowchart TB
-    CLI["apps/cli"] --> APP["Application Services"]
-    APP --> PROJECT["packages/project"]
-    APP --> KNOWLEDGE["packages/knowledge"]
-    APP --> AGENT["packages/agent"]
-    APP --> CONFIG["packages/config"]
-    CLI --> PROVIDER_SERVICE["ProviderService"]
-    AGENT --> PROVIDER_SERVICE
-    PROVIDER_SERVICE --> PROVIDERS["OpenAI-compatible"]
-    KNOWLEDGE --> INGEST["packages/document-ingestion"]
-    KNOWLEDGE --> RAG["packages/rag"]
-    INGEST --> CDM["packages/cdm"]
-    APP --> DATABASE["packages/database"]
-    PROJECT --> CONTRACTS["packages/contracts"]
-    AGENT --> CONTRACTS
-    RAG --> CONTRACTS
-    DATABASE --> SQLITE["SQLite · FTS5 · sqlite-vec"]
-    RAG --> LLAMA["node-llama-cpp · GGUF"]
+    subgraph APPS["应用入口"]
+        DESKTOP["apps/desktop<br/>桌面 UI 功能"]
+        CLI["apps/cli<br/>命令行 / TUI 功能"]
+    end
+
+    AGENT["agent<br/>Loop、Context、Tool、压缩、Chat 服务"]
+    PROJECT["project<br/>项目与文档业务系统"]
+    KNOWLEDGE["knowledge<br/>资料管理"]
+    PROVIDERS["model-providers<br/>模型接入"]
+    INGESTION["document-ingestion<br/>文档解析与切片"]
+    RAG["rag<br/>Local RAG 系统"]
+    CDM["cdm<br/>CleoDoc Document Model 协议"]
+    DATABASE["database<br/>数据库读写与业务持久化封装"]
+
+    APPS --> AGENT
+    APPS --> PROJECT
+    APPS --> KNOWLEDGE
+    AGENT --> PROVIDERS
+    AGENT --> PROJECT
+    AGENT --> KNOWLEDGE
+    AGENT --> DATABASE
+    KNOWLEDGE --> INGESTION
+    KNOWLEDGE --> RAG
+    KNOWLEDGE --> DATABASE
+    PROJECT --> DATABASE
+    INGESTION --> CDM
+
+    subgraph SHARED["共享支持：省略各模块到此处的依赖线"]
+        CONFIG["config<br/>软件配置管理"]
+        CONTRACTS["contracts<br/>公共类型、Schema、错误契约"]
+    end
 ```
 
-### 3.1 Package 职责
+主要关系可以按三个工作流理解：
 
-| 模块 | 当前职责 |
-| --- | --- |
-| `apps/cli` | 参数解析、终端交互、命令组合和用户审批 |
-| `packages/contracts` | 跨模块公共类型、Schema 和稳定错误码 |
-| `packages/config` | 默认 YAML、用户覆盖、应用状态和进程内配置快照 |
-| `packages/project` | 项目创建、路径边界、正文 CRUD 和原子文件写入 |
-| `packages/database` | Schema v12、连接、事务、Repository、FTS 和 Vector Adapter |
-| `packages/cdm` | 严格 XML、draft Schema、Node/Mark、Node ID、序列化和遍历 |
-| `packages/document-ingestion` | TXT/Markdown 到临时 CDM、来源范围、语言检测和 ChunkDraft |
-| `packages/knowledge` | 资料 CRUD、恢复、索引编排以及面向 Tool 的知识服务 |
-| `packages/rag` | GGUF 模型定义、Tokenizer、Embedding Worker、混合召回和证据组装 |
-| `packages/model-providers` | `ProviderService`、Provider 配置与密钥边界、实例缓存和 OpenAI-compatible 协议适配 |
-| `packages/agent` | Context、Tool Catalog/Runtime、Tool Loop、Session 压缩和历史回查 |
+- **对话与创作**：应用入口 → agent → model-providers；agent 通过 project 操作文档，通过 knowledge 使用资料，并通过 database 保存会话、Session 和调用记录。
+- **资料处理与检索**：应用入口 → knowledge → document-ingestion / rag / database；document-ingestion 用 cdm 表达临时文档结构，rag 提供本地模型能力、融合与证据选择，database 保存索引和向量。
+- **项目与文档**：应用入口 → project → 项目文件与 database；安全文件访问位于 project，文件节点不额外画入模块图。
 
-`packages/cdm` 是叶子协议包；Document Ingestion 可以依赖 CDM，但不访问 Project 或 SQLite。RAG 从纯文本 Chunk 开始，不解析或持久化 CDM。CleoDoc 业务通过 Knowledge/Application Service 使用 RAG，不把 Repository 直接暴露给 Agent。
+project 的“业务系统”在现有代码中具体指项目清单、项目数据库生命周期、作品文档操作与安全文件访问，并不是全部领域服务的统一总入口。database 封装持久化相关业务操作；模型、资料导入和 Agent 流程仍由其他模块组织。
 
-### 3.2 进程与生命周期
+这是一张主要协作图：agent → knowledge 表示通过宿主注入服务使用知识能力，不是直接构造 KnowledgeToolService。CLI 已接线，Desktop 当前未注入，见第 5.3 节。knowledge 也使用 project 的路径与安全文件能力，为保持总览简洁，该辅助关系在第 3.1 节的直接引用图展开。
 
-v0.1 CLI 在一个 Node.js 主进程中运行，Embedding 在 Worker Thread 中执行：
+### 2.1 进程与线程
 
-- 软件配置在命令启动时加载一次，形成进程内只读快照；当前修改配置后需要重启命令才生效。
-- CLI 和 Desktop Main 只持有 `ProviderService`；具体 Provider 实例、API Key 读取和构造细节都留在 `packages/model-providers` 内。
-- `ProviderService` 按当前生效配置复用一个 Provider 实例；配置修改后使缓存失效，下一次发送再构造新实例。
-- 项目打开时建立项目服务、数据库连接和知识服务。
-- `ProjectToolCatalog` 在应用/项目组合阶段创建一次，持有无执行状态的 Tool 实例与 Schema。
-- `ProjectToolRuntime` 按 Conversation 创建并缓存，持有 `projectId + conversationId`、已加载 Tool 版本和“退出前允许”审批；不持有 Session ID。
-- Session 压缩后复用同一 Conversation Runtime。
-- 一次 Embedding 索引任务启动 Worker，按批次发送纯数据 Chunk，Worker 在任务内复用模型实例，不访问 SQLite。
-
-## 4. 项目与数据所有权
-
-### 4.1 v0.1 项目目录
-
-```text
-MyNovel.cleo/
-├─ cleo.project.json
-├─ manuscript/                 # 当前作品 Markdown/JSON
-├─ materials/                  # 导入后保留格式与名称的资料副本
-├─ sources/metadata/           # 可移植 Source 元数据
-└─ .cleo/
-   ├─ project.sqlite
-   ├─ derived/documents/       # 可重建的临时 CDM，开发期保留
-   ├─ derived/chunks/          # 可重建的 Chunk 检查文件
-   ├─ logs/                    # 显式 Debug 日志
-   ├─ blobs/
-   └─ models/
-```
-
-用户导入的文件可以规范化为 UTF-8，但保持 TXT/Markdown 格式、去除首尾空白后的文件名和扩展名。资料 title 在单项目内唯一；重命名 title 不重命名物理文件。
-
-### 4.2 数据分类
-
-| 分类 | 内容 | 可重建 |
+| 运行位置 | 实际承载代码 | 边界 |
 | --- | --- | --- |
-| 作品事实源 | `manuscript/`、项目清单、当前项目指令 Revision | 否 |
-| 资料事实源 | `materials/`、`sources/metadata/` | 否 |
-| 对话与审计 | Conversation、Session、Message、Summary、ModelCall | 否 |
-| 知识投影 | Chunk、FTS、Embedding、Source 索引状态 | 是 |
-| 开发辅助 | 临时 CDM、Chunk JSON、Debug 日志 | 是或可删除 |
+| CLI Node.js 主线程 | 命令、应用服务、SQLite、解析、Tokenizer、模型 HTTP 调用 | 直接函数调用；数据库为同步 DatabaseSync。 |
+| Electron Main | 窗口、IPC、Desktop Runtime、相同 Core 服务、SQLite、资料解析与 Tokenizer | 当前没有承载这些服务的 Utility Process；async 不代表后台线程。 |
+| Electron Preload | 固定 API、Schema 校验、IPC 订阅包装 | Renderer 隔离上下文，不是独立服务进程，不向 UI 暴露原始 Electron event。 |
+| Electron Renderer | React、Tailwind、shadcn/ui、Radix UI、阅读与聊天临时状态 | sandbox、context isolation、关闭 Node integration、严格 CSP。 |
+| Embedding Worker Thread | 批量文档向量推理、任务内模型复用 | worker_threads 传递纯数据与向量；不持有 SQLite 连接。 |
 
-索引失败不能覆盖 Source 当前有效版本。删除资料时，先完成事实源和元数据的受控删除，再级联清理 Chunk、FTS 和向量；失败必须留下可诊断状态，不能让已删除内容继续被检索。
+批量文档 Embedding 使用 Worker，但 Tokenizer 和 Query Embedding 没有全部迁入 Worker：当前模型适配在调用线程创建 Query Runtime，用后释放。Worker 不是常驻统一模型服务。
 
-### 4.3 Project、Conversation 与 Session
+证据：[桌面组合入口](../apps/desktop/src/main/index.ts)、[构建与 Worker 入口](../electron.vite.config.ts)、[桌面模型适配](../apps/desktop/src/main/desktop-material-service-options.ts)、[CLI RAG 依赖组合](../apps/cli/src/commands/rag-command-dependencies.ts)、[Worker 调度](../packages/rag/src/embedding-worker-task.ts)。
 
-```text
-Project 1 ── N Conversation 1 ── N Session 1 ── N Message
-```
+## 3. 包依赖与模块职责
 
-- Project 是物理隔离和知识边界。
-- Conversation 是用户可见的独立工作目标，共享 Project 事实源但不自动共享聊天记忆。
-- Session 是 Conversation 内一次有限上下文；压缩后关闭旧 Session、创建继承累计摘要的新 Session。
-- 当前历史 Tool 只检索同一 Conversation 的已关闭 Session。跨 Conversation 查询的产品语义仍待确定。
+### 3.1 生产源码包依赖图
 
-## 5. 关键运行流程
-
-### 5.1 普通对话与 Tool Loop
-
-1. ContextBuilder 组装 System Prompt、数据库当前项目指令、当前 Session 的累计摘要和当前消息。
-2. Runtime 每轮从 Catalog 获取最新 `full` Tool 定义，并加入已通过 Catalog 加载的 Tool。
-3. `ChatService` 通过统一 `send` 边界调用 `ProviderService`；内部 Provider 流式返回 Reasoning、Content 和 Tool Call，Reasoning 与 Content 分流显示和保存。
-4. Tool 参数完整拼接后进行 Schema 校验、审批和执行；Runtime 注入可信的 Project/Conversation 范围。
-5. Tool Result 使用统一 `{ tool, status, data | error }` 结构返回模型并写入 Message。
-6. 模型继续调用 Tool，或返回有效 Assistant Content 结束回合；默认最多 8 轮。
-7. 每次 Provider 请求独立记录业务无关的 ModelCall；完整聊天内容与 Tool 协议只写入 Message，Assistant Message 可单向引用产生它的 ModelCall。
-
-当前 Tool 清单和 JSON 契约以 [Tool Call 设计](./TOOL_CALL_DESIGN.md)为准。
-
-### 5.2 Session 压缩
-
-压缩在完整 Agent 回合保存后触发，在下一次用户提交前完成。压缩期间允许编辑但禁止提交。独立 LLM 调用只接收 Message 的 Content 投影，不包含 Reasoning；Tool Result 通过各 Tool 的白名单压缩投影进入请求。
-
-成功提交在一个事务中保存 Summary、关闭来源 Session、创建继承摘要的新 Session 并完成 CompactionJob。失败或进程中断时恢复旧 Session，不删除原始 Message。算法、预算和 Prompt 见[会话压缩设计](./SESSION_COMPACTION_DESIGN.md)。
-
-### 5.3 资料导入与索引
+箭头表示“左侧引用右侧”。为减少重复连线，contracts 的入边在图后集中说明，其余包间直接引用在图中展开。
 
 ```mermaid
 flowchart LR
-    RAW["TXT / Markdown 原件"] --> DECODE["编码检测并规范化 UTF-8"]
-    DECODE --> PARSE["临时 CDM + 原文字节范围"]
-    PARSE --> LANG["正文块语言检测"]
-    PARSE --> CHUNK["GGUF Tokenizer 驱动 Chunk"]
-    CHUNK --> DB["knowledge_chunks + FTS5"]
-    DB --> WORKER["Embedding Worker"]
-    WORKER --> VECTOR["chunk_embeddings + sqlite-vec"]
+    AG["agent"] --> DB["database"]
+    AG --> PR["project"]
+    AG -.->|"KnowledgeToolService 类型"| KN["knowledge"]
+    PR --> DB
+    KN --> DB
+    KN --> PR
+    KN --> ING["document-ingestion"]
+    KN --> RAG["rag"]
+    ING --> CDM["cdm"]
+    MP["model-providers"] --> CFG["config"]
+    CONTRACTS["contracts：公共类型、Schema、错误码"]
 ```
 
-解析、切片和 Embedding 均在数据库事务外执行。写回前校验 Source Hash、解析/切片配置和 Chunk Content Hash；过期结果不得覆盖新版本。临时 CDM 与 Chunk JSON 只用于开发检查，不是索引重建的唯一来源。
+agent、config、database、knowledge、model-providers、project、rag 直接引用 contracts。CDM 与 Document Ingestion 不依赖业务 contracts；后者只依赖 CDM 和自己定义的 Tokenizer 接口。
 
-### 5.4 混合检索
+静态引用与运行注入需要区别：agent 不直接 import model-providers/config；ChatService 接收 contracts 中的 ModelMessageSender，由宿主注入 ProviderService。rag 不依赖 database；向量 SQLite Adapter 位于 database，检索编排位于 knowledge。
 
-v0.1 在 Project、`material`、可选唯一 title 和当前 Source Revision 范围内并行执行：
+### 3.2 模块与代码对应表
 
-- Exact：精确片段与名称信号。
-- FTS：SQLite trigram FTS5。
-- Vector：当前语言 GGUF Query Embedding + sqlite-vec 精确余弦。
+| 模块 | 实际代码入口 | 当前具体功能 |
+| --- | --- | --- |
+| CLI | [main.ts](../apps/cli/src/main.ts)、[commands](../apps/cli/src/commands/) | 参数校验、命令路由、服务组合、终端流显示、审批、会话选择与压缩触发。 |
+| Desktop | [main/index.ts](../apps/desktop/src/main/index.ts)、[App.tsx](../apps/desktop/src/renderer/src/App.tsx) | 桌面进程组合、系统交互、共享文档工作区、资料管理、聊天、设置与主题。 |
+| contracts | [src/index.ts](../packages/contracts/src/index.ts) | Project、Conversation、Session、模型请求/事件、Source、Chunk、检索、VectorIndex 与稳定错误码。Tool 执行接口当前在 agent 包内。 |
+| config | [software-config-service.ts](../packages/config/src/software-config-service.ts)、[software-config-runtime.ts](../packages/config/src/software-config-runtime.ts)、[app-state-service.ts](../packages/config/src/app-state-service.ts) | 默认 YAML 与用户覆盖、校验回退、只读配置快照；当前项目、最近目录/项目和主题偏好。 |
+| project | [project-service.ts](../packages/project/src/project-service.ts)、[document-service.ts](../packages/project/src/document-service.ts) | 项目清单与目录、数据库生命周期、Markdown CRUD、Markdown/TXT 阅读和目录监听。 |
+| database | [project-database.ts](../packages/database/src/project-database.ts)、[src/index.ts](../packages/database/src/index.ts) | SQLite、写入队列、短事务、Schema v12/迁移；会话、指令、审计、资料、Chunk 和向量 Repository。 |
+| agent | [chat-service.ts](../packages/agent/src/chat-service.ts)、[tool](../packages/agent/src/tool/) | 自研 Loop、消息保存编排、上下文与预算、Tool 发现/加载/审批/执行、压缩、历史查询。 |
+| model-providers | [provider-service.ts](../packages/model-providers/src/provider-service.ts)、[openai-compatible-provider.ts](../packages/model-providers/src/openai-compatible-provider.ts) | 当前模型与能力、凭据消费、执行快照、Provider 缓存、HTTP/SSE、错误和超时。 |
+| knowledge | [material-service.ts](../packages/knowledge/src/material-service.ts)、[material-indexer.ts](../packages/knowledge/src/material-indexer.ts)、[knowledge-tool-service.ts](../packages/knowledge/src/knowledge-tool-service.ts) | 资料事实文件与元数据、投影同步、解析/索引编排、检索、面向模型的资料投影和范围校验。 |
+| document-ingestion | [parse-document.ts](../packages/document-ingestion/src/parse-document.ts)、[chunk-document.ts](../packages/document-ingestion/src/chunk-document.ts)、[language-detection.ts](../packages/document-ingestion/src/language-detection.ts) | 已解码 TXT/Markdown → 临时 CDM、节点 UTF-8 范围、语言检测、Tokenizer 约束下的结构切片和 ChunkDraft。 |
+| cdm | [src/index.ts](../packages/cdm/src/index.ts)、[draft-schema.ts](../packages/cdm/src/draft-schema.ts) | 严格 XML、draft-1 Schema、Node/Mark、随机 Node ID、遍历、文字提取与序列化；不处理文件、数据库或审批。 |
+| rag | [hybrid-retrieval.ts](../packages/rag/src/hybrid-retrieval.ts)、[node-llama-cpp-embedding.ts](../packages/rag/src/node-llama-cpp-embedding.ts)、[embedding-worker-task.ts](../packages/rag/src/embedding-worker-task.ts) | RRF 融合、范围去重和预算选择；GGUF 模型定义、Tokenizer/推理、Worker 协议与批次调度。 |
 
-三路候选使用 RRF 融合，按 Chunk ID 合并通道，排除同一 Source 高度重合的范围，再应用来源占比、字符预算和结果数量。向量不可用时明确降级为 Exact + FTS。普通检索不持久化 Query、候选、排除项或结果；实际进入模型的证据存在版本化 Tool Result Message 中。
+当前没有 packages/versioning、packages/diff，也未实现 TipTap、正式 CDM v1、Draft、ChangeSet、知识图或阶段 Agent。生产 Provider 只有 OpenAI-compatible，Fake Provider 用于测试；根依赖未引入 pi SDK。
 
-## 6. SQLite 架构
+产品规划中的 Markdown/JSON 资产，不等于 DocumentService 支持任意 JSON CRUD：该服务写入和传统文档 Tool 限定 `.md`，Desktop 阅读扩展到 `.md`、`.txt`。
 
-- 每个 Project 一个数据库，不建立跨项目共享连接或默认检索。
-- 使用 Node.js `node:sqlite`、WAL、外键、`busy_timeout` 和单写入队列。
-- Schema v12 是新项目基线；支持完整 v8→v9→v10→v11→v12、v9→v10→v11→v12、v10→v11→v12 与 v11→v12 前向升级，拒绝 v7 及更早、无可信版本但已有业务表和高于 v12 的数据库。
-- Conversation Message 与资料 Chunk 分别使用 External Content FTS；Content 只保存在对应普通表中。
-- Message 不可修改；`message_rowid` 只供 SQLite/FTS 关联。
-- Embedding 模型以 `(model_name, revision)` 唯一；Chunk 向量以模型行和 Chunk 行联合主键保存。
-- sqlite-vec 只在 Vector Adapter 首次使用时短暂启用扩展加载，随后再次禁用。
-- 普通检索不新增审计表；ModelCall 只保存请求与用量元数据，不复制模型输出。
+## 4. Desktop 与 CLI 应用层
 
-完整字段和删除语义见[数据库设计](./DATABASE_DESIGN.md)。
-
-## 7. Embedding 与配置
-
-### 7.1 Embedding
-
-- `node-llama-cpp` 加载中英文 BGE Small v1.5 Q8_0 GGUF。
-- Document 和 Query 使用模型自身 Tokenizer；Query 由模型定义提供检索前缀。
-- Chunk 最大长度由当前模型 `maxInputTokens` 决定，统计包含模型特殊 Token 和必要前缀。
-- 模型输出使用 llama.cpp Embedding 接口得到已经 Pool 的向量；CleoDoc 在写入前做 L2 Normalize。
-- 归一化 `Float32Array` 转为 Little-Endian BLOB；查询向量使用相同格式交给 sqlite-vec。
-- `gpuAcceleration: true` 时让 llama.cpp 自动选择 GPU 后端和卸载层；关闭时强制 CPU。
-
-### 7.2 软件配置
-
-配置优先级为：发行默认 YAML < 用户配置 YAML < 环境变量/CLI 临时覆盖。默认文件位于 `resources/config/software-default.yaml`，用户文件位于操作系统配置目录。错误用户字段单项回退并产生警告，不覆盖用户文件。
-
-Provider/模型能力目录维护 `contextWindowTokens`、`maxOutputTokens` 和端点。CLI 从 `CLEODOC_API_KEY` 读取 API Key；Desktop 通过 Main 进程和操作系统安全凭据能力加密持久化，Renderer 不接触密钥。Thinking、Temperature 和生成 `maxTokens` 不作为通用配置。详细规则见[软件配置设计](./SOFTWARE_CONFIGURATION_DESIGN.md)。
-
-## 8. v0.2 目标架构
+### 4.1 Desktop 模块图
 
 ```mermaid
 flowchart TB
-    RENDERER["Electron Renderer · React · Markdown/TXT Reader"] -->|"Typed IPC"| PRELOAD["Sandboxed Preload"]
-    PRELOAD --> MAIN["Electron Main"]
-    MAIN --> RUNTIME["Single-Project Desktop Runtime"]
-    RUNTIME --> SERVICES["v0.1 Application Services"]
-    SERVICES --> DB["Project SQLite"]
-    SERVICES --> FILES["Project Files"]
-    SERVICES --> EMBED["Embedding Worker"]
+    APP["App：窗口骨架与导航"] --> FEATURE["FeatureArea：项目级文档标签状态"]
+    APP --> STATUS["StatusBar / useMaterialImports"]
+    FEATURE --> HOME["ProjectHome"]
+    FEATURE --> WORK["CreativeWorkspace"]
+    FEATURE --> SETTINGS["SettingsWorkspace"]
+    WORK --> SIDE["WorksSidebar / MaterialsSidebar"]
+    WORK --> DOC["DocumentWorkspace"]
+    WORK --> CHAT["ChatPanel"]
+    CHAT --> VIEWS["ConversationList / ConversationChat / ChatComposer"]
+    CHAT --> CLIENT["DesktopChatClient"]
+    SIDE --> API["window.cleodoc / preload/index.ts"]
+    FEATURE --> API
+    CLIENT --> API
+    SETTINGS --> API
+    API --> IPC["desktop-ipc.ts + shared/desktop-api.ts"]
+    IPC --> RUNTIME["DesktopProjectRuntime"]
+    IPC --> CHATAPP["DesktopChatService"]
+    IPC --> LLM["DesktopLlmSettingsService"]
+    RUNTIME --> TRACK["DesktopMaterialImportTracker"]
 ```
 
-### 8.1 Desktop 边界
+| 代码入口 | 职责与状态所有权 |
+| --- | --- |
+| [FeatureArea](../apps/desktop/src/renderer/src/components/FeatureArea.tsx)、[CreativeWorkspace](../apps/desktop/src/renderer/src/components/creative/CreativeWorkspace.tsx) | 作品/资料共用标签集合，两者切换只改变左栏；进入设置保留 FeatureArea 的文档标签状态，但会卸载 CreativeWorkspace，不能据此承诺保留 ChatPanel 内存。 |
+| [DocumentWorkspace](../apps/desktop/src/renderer/src/components/creative/DocumentWorkspace.tsx) | 标签与保留换行的纯文本阅读，不解析 Markdown，不承载 CDM 编辑状态。 |
+| [ChatPanel](../apps/desktop/src/renderer/src/components/creative/ChatPanel.tsx) | Conversation、已加载消息、对话草稿、临时流内容和待审批 UI；都是内存投影。 |
+| [DesktopChatClient](../apps/desktop/src/renderer/src/desktop-chat-client.ts) | 发起发送前订阅，按 requestId + conversationId 过滤事件，Promise 完成后解除订阅。 |
+| [desktop-api.ts](../apps/desktop/src/shared/desktop-api.ts)、[preload/index.ts](../apps/desktop/src/preload/index.ts) | channel、DTO、Zod Schema、API 类型与数据校验，隐藏 ipcRenderer。 |
+| [desktop-ipc.ts](../apps/desktop/src/main/desktop-ipc.ts) | 校验主窗口/主 Frame，注册 handler、打开系统选择器/确认框、转发事件、投影安全错误；目前仍集中实现。 |
+| [DesktopChatService](../apps/desktop/src/main/desktop-chat-service.ts) | 校验 Conversation、调用 Core、转换 ModelEvent，保存按请求关联的待审批 Promise。 |
+| [DesktopProjectRuntime](../apps/desktop/src/main/desktop-project-runtime.ts) | 项目串行队列、候选初始化、服务组合、文档监听、项目绑定任务与关闭释放。 |
+| [DesktopMaterialImportTracker](../apps/desktop/src/main/desktop-material-import-tracker.ts)、[useMaterialImports](../apps/desktop/src/renderer/src/hooks/useMaterialImports.ts) | Main 保存当前项目最近 50 条导入记录；Renderer 消费快照并维护展开/确认状态，不持久化。 |
 
-- Renderer 启用 sandbox、context isolation 和严格 CSP，关闭 Node integration。
-- Renderer 不直接访问文件系统、SQLite、模型密钥或原始 `ipcRenderer`。
-- Preload 暴露最小白名单 IPC；请求和响应均使用公共 Schema 校验。
-- LLM 配置 IPC 只返回 Base URL、固定模型、密钥配置状态和用于等长掩码的字符长度；API Key 内容只在 Main 中加密、解密和消费。
-- Main 负责窗口、应用生命周期和系统对话框；领域操作通过单项目 Desktop Runtime 调用现有 Application Service。
-- Renderer 中的桌面聊天客户端把一次发送与其流式事件订阅绑定；`ChatPanel` 只管理当前 Conversation、草稿和界面状态，`ChatComposer` 只负责输入与提交交互。
-- Main 中的 `DesktopChatService` 是桌面聊天用例入口：它校验 Conversation 属于当前项目后调用 `ChatService`，并将模型事件投影为 Renderer 可见的 Reasoning/Content 流。IPC Handler 只负责请求校验、窗口绑定和响应契约。
-- Conversation 首次打开时读取最近 20 条可见消息；发送时 `ChatService` 直接返回本轮落库的 User/Assistant 消息，Desktop 不再重新查询历史。Renderer 按 Conversation 保存已加载列表，用本轮真实消息替换临时消息，因此连续发送后列表可以超过 20 条，切换 Conversation 也不会丢失本次运行中已加载的消息。
-- `DesktopProjectRuntime` 负责构造并校验 Renderer-safe 的 `DesktopProjectState`；项目摘要只包含 ID、项目显示名、项目目录末级名称、语言、文档数和数据库状态，不暴露绝对路径。Main IPC 直接传递该可信投影，不重复解析。Preload 仍对跨进程收到的状态执行 Schema 校验，Renderer 输入和 Main 新构造的其他公共响应也继续在各自边界校验。
-- Desktop 组合层只维护一个当前主窗口引用，IPC 仅接受该窗口主 Frame 的请求。项目打开、切换或关闭后的状态只定向发送给这个窗口，窗口销毁后停止发送；不遍历全部窗口，也不维护多窗口路由或 Project/Window 映射。
-- Desktop Runtime 在项目打开期间将 `ChatService` 绑定到同一个项目数据库连接，只向桌面聊天用例提供当前项目的 ID、取消信号、`ChatService` 和 Conversation 查询边界；Provider、模型和上下文预算不再作为 Runtime 调用参数。
-- `ProjectService` 是项目数据库的唯一生命周期所有者：打开项目时创建 `ProjectDatabase`，项目结束时关闭它，并将其提供给同一项目的其他 package 服务。`MaterialService`、`ChatService` 等服务只释放自身的 Worker、Tokenizer 或内存状态，不能直接关闭数据库。Desktop Runtime 自身只保存桌面编排状态；活动项目内部持有这些 package 服务并共用该连接。保留的 `MaterialService.open(projectRoot, options)` 与 `ChatService.open(projectRoot, options)` 兼容入口会先创建一个内部 `ProjectService`，再由该项目服务完成数据库关闭；CLI 与 Desktop 必须显式创建、最后关闭 `ProjectService`。
-- Renderer 只提交 Conversation ID 和文本，`ChatService` 从共享 `ProviderService` 获取本次操作的当前 Provider、模型、模型参数和能力快照。`ProviderService` 读取安全凭据并复用内部 Provider 实例；Conversation 不保存或恢复 Provider/模型选择。
-- 一个应用实例只保持一个活动 Project。切换项目前必须关闭旧 Project，并释放数据库、Conversation Runtime、Worker、审批和任务状态。
-- Electron 兼容性阶段验证 `node:sqlite`、sqlite-vec、`node-llama-cpp` 和 Worker 的实际承载位置；无论最终位于 Main 还是 Utility Process，都不得改变 Renderer 的产品契约。
+### 4.2 项目资源生命周期
 
-### 8.2 作品与资料阅读
+ProjectService 是共享数据库连接的所有者。Desktop 的 ActiveProject 保存 ProjectService、DocumentService、MaterialService、ChatService、ConversationHistoryService、任务 Map、取消控制器和监听释放函数。
 
-- v0.2 继续以当前 Markdown/JSON 作品和 TXT/Markdown 资料作为事实源，不执行 CDM 迁移。
-- Desktop 当前对 Markdown 和 TXT 都提供保留换行的纯文本只读展示，不解析 Markdown 标记；后续如引入 Markdown 渲染，仍必须沿用不可信内容安全边界。
-- 作品服务补充 `.txt` 列出与读取，但不增加 TXT 编辑、富文本编辑、自动保存、Draft 或版本语义。
-- Desktop Runtime 只从当前活动项目列出和读取作品；Renderer 通过 Typed IPC 使用列表返回的项目内相对路径读取正文，不创建额外文档 ID，也不暴露绝对路径、内容哈希或文件系统访问能力。
-- Desktop Runtime 在项目打开期间通过操作系统文件监听机制监视 `manuscript`：首次加载建立完整路径快照，后续按事件文件名增量更新单个文件，目录事件只扫描对应目录；仅当操作系统未提供有效文件名时回退扫描整个 `manuscript`。监听结果通过定向 Typed IPC 事件发送给当前主窗口，项目切换或关闭时必须立即停止旧监听器。
-- Desktop Runtime 通过 `MaterialService` 加载当前项目资料，并按唯一资料标题读取内容；资料导入由 Main Process 的系统文件选择器选取单个 TXT/Markdown 文件后交给同一服务处理。Typed IPC 只向 Renderer 返回资料标题、阅读文本、输入编码和导入结果，不暴露资料路径、内部 ID、索引元数据或文件系统访问能力。
-- Renderer 以“作品相对路径”或“资料标题”加来源类型标识已打开的阅读标签页；标签页在作品、资料和设置界面切换期间保留，但活动项目变化时必须整体清空，异步读取旧项目返回的结果不得写入新项目界面。
-- Markdown 原文是不可信内容，不能执行其中的脚本、获得 Node 权限或绕过外部链接策略。
+`replaceActiveProject()` 先完整打开候选并保存应用状态，再替换活动引用、释放旧项目。准备期间可能同时存在新旧资源；稳定运行时只暴露一个活动项目。因此实际不是“先关闭旧连接，再尝试打开新项目”。
 
-### 8.3 v0.1 能力 UI 化
+释放顺序为：发出取消 → 停止 manuscript 监听 → 等待已跟踪任务 settled → 关闭 ChatService → 关闭 MaterialService → ProjectService 关闭数据库。导入中的切换/退出另有[护栏](../apps/desktop/src/main/desktop-import-guard.ts)。
 
-- 项目、资料、对话、Session、Reasoning、Tool、RAG、项目指令、Provider 和软件配置继续由已有 Application Service 拥有。
-- UI 只保存界面状态和未发送输入，不创建第二套项目、消息、资料或索引事实源。
-- 长任务通过同一桌面边界报告运行、完成、失败和取消状态；必要状态显示在所属页面，不建设独立监控中心。
-- ModelCall 审计和 Debug 日志保留现有存储与 CLI 行为，v0.2 不增加调用记录或诊断页面。
+`startTask()` 返回内部 cancel 句柄，`runChatTask()` 仅返回 Promise。白名单 API 当前没有聊天取消、Session 列表、预算或压缩通道，内部 AbortController 不等于这些功能已向用户开放。
 
-### 8.4 v0.3 演进边界
+### 4.3 CLI 组合与额外编排
 
-CDM/TipTap、Draft、Git/语义 Diff、知识图、设定审批、阶段 Agent、新 Provider 和新格式导入导出统一顺延到 v0.3。v0.2 不为这些能力增加入口、占位模块、数据库表或平行领域模型。v0.3 开始前必须重新确认这些能力的范围和顺序。
+[main.ts](../apps/cli/src/main.ts) 与 [command-context.ts](../apps/cli/src/commands/command-context.ts) 建立命令环境。[chat-command.ts](../apps/cli/src/commands/chat-command.ts) 打开 ProjectService、KnowledgeToolService、ChatService 和可选 Debug Logger，再按所有权反序关闭。
 
-## 9. 安全、故障与性能
+[interactive-chat.ts](../apps/cli/src/commands/interactive-chat.ts) 承担会话选择、/read、项目指令历史、Session 列表、上下文预检与压缩调度。[send-chat-message.ts](../apps/cli/src/commands/send-chat-message.ts) 绑定中断信号、显示 Reasoning/Content；[ChatInputController](../packages/agent/src/chat-input-controller.ts) 保留压缩期间草稿并阻止提交。因此迁移范围还包含 CLI 编排，不能只替换 agent 目录。
 
-### 9.1 安全
+## 5. 自研 Agent 内部结构
 
-- API Key 不明文进入项目、软件 YAML、数据库、日志或 Git；Desktop 加密凭据文件位于用户配置目录，操作系统保护不可用时拒绝保存。
-- 所有项目路径解析后必须位于允许根目录内，并拒绝符号链接逃逸。
-- 远程调用前可以还原 Provider、模型、请求选项、Tool 版本和实际证据。
-- Debug 默认关闭；显式开启后写项目本地文件，鉴权 Header 必须脱敏。
-- Tool 写入需要审批；当前正式正文不允许模型静默覆盖。
+### 5.1 模块图与职责
 
-### 9.2 故障恢复
+```mermaid
+flowchart TB
+    HOST["CLI / DesktopChatService"] --> CHAT["ChatService"]
+    CHAT --> LOOP["send()：多轮模型与工具循环"]
+    CHAT --> BUILDER["ContextBuilder"]
+    CHAT --> BUDGET["ContextBudgetService"]
+    CHAT --> COMPACT["CompactionService"]
+    CHAT --> CAT["ProjectToolCatalog：项目内工具目录"]
+    CHAT --> RT["ProjectToolRuntime：每个 Conversation 一个"]
+    LOOP --> RT
+    RT --> CAT
+    CAT --> DOC["document-tools.ts"]
+    CAT --> INS["project-instructions-tools.ts"]
+    CAT --> HIST["conversation-history-tools.ts"]
+    CAT -.->|"注入 knowledge 时注册"| KT["knowledge-tools.ts"]
+    DOC --> DS["DocumentService"]
+    INS --> IR["ProjectInstructionRepository"]
+    HIST --> SR["SessionRepository"]
+    KT --> KS["KnowledgeToolService"]
+    CHAT --> CR["ConversationRepository"]
+    CHAT --> SR
+    CHAT --> IR
+    CHAT --> MR["ModelCallRepository"]
+    COMPACT --> SR
+    COMPACT --> MR
+    LOOP --> SENDER["ModelExecution.send：宿主注入 ProviderService"]
+    COMPACT --> SENDER
+    HISTORYUI["ConversationHistoryService：桌面历史读取"] --> CR
+```
 
-- LLM 超时只失败当前请求，CLI 不退出，已保存消息保留。
-- 压缩失败恢复旧 Session；原始消息永不由压缩删除。
-- 索引或向量失败只更新索引状态，不修改原始资料。
-- Source 删除通过外键级联清理 Chunk 和向量，FTS Trigger 同步清理索引。
-- Worker 返回结果写回前校验 Source/Chunk Hash，陈旧结果丢弃。
-- v0.2 项目关闭和切换必须有序取消或结束长任务，避免数据库、消息和索引处于不一致状态。
+Loop 是 ChatService.send 内的代码段，不是独立类或文件。
 
-### 9.3 性能与测试
+| 模块 | 源码 | 具体功能 |
+| --- | --- | --- |
+| ChatService | [chat-service.ts](../packages/agent/src/chat-service.ts) | 持有 Repository、DocumentService、Catalog、Runtime Map；会话恢复、Loop、逐条消息与逐次审计、预算/压缩/指令接口。 |
+| 请求与主笔指令 | [chat-request.ts](../packages/agent/src/chat-request.ts) | DEFAULT_SYSTEM_PROMPT、发送输入、用量合并、审计描述、Tool 错误提取。 |
+| ContextBuilder | [context-builder.ts](../packages/agent/src/context-builder.ts) | Session System Prompt 快照 → 当前项目指令 → 精确继承的累计摘要 → 当前 Session 消息。 |
+| ContextBudgetService | [context-budget.ts](../packages/agent/src/context-budget.ts) | 窗口、最大输出预留、下一次输入预留、安全余量与软/硬状态；当前是字符估算器，不是精确模型 Tokenizer。 |
+| CompactionService | [compaction-service.ts](../packages/agent/src/compaction-service.ts) | 冻结输入、白名单投影、独立摘要、回合分段、单层 Reduce、输出校验与 Session 切换。 |
+| ProjectToolCatalog | [project-tool-catalog.ts](../packages/agent/src/tool/project-tool-catalog.ts) | 创建 Tool、查询名称/版本/Schema、生成模型定义；自身提供 list/get。 |
+| ProjectToolRuntime | [project-tool-runtime.ts](../packages/agent/src/tool/project-tool-runtime.ts) | JSON/Schema、可调用性、审批、执行、成功输出校验、版本化结果、加载状态与压缩投影。 |
+| Tool 契约 | [tool-contract.ts](../packages/agent/src/tool/tool-contract.ts) | Tool、ToolOutcome、ToolResult、可信作用域、审批三选一与压缩方法。 |
+| ConversationHistoryService | [conversation-history-service.ts](../packages/agent/src/conversation-history-service.ts) | 桌面列表/最近可见消息门面，先校验当前项目归属；不同于模型的已关闭 Session 回查。 |
 
-- SQLite 写事务保持短小；数据库繁忙使用有界等待，不在事务中调用模型。
-- Embedding Worker 按批次传递 Chunk，并在任务内复用模型。
-- v0.1 使用精确向量查询；只有真实资料规模证明不足时才评估 ANN。
-- 自动测试使用 Fake Provider，覆盖 Schema、路径、项目隔离、增量 Hash、FTS/向量清理、Tool Loop 和 Session 恢复。
-- 固定中英文语料报告 Vector 与 Hybrid Top-1/Top-5 Recall；真实模型性能记录见[Embedding 基准](./EMBEDDING_BENCHMARK_BASELINE.md)。
+### 5.2 状态生命周期
 
-## 10. 当前未决架构问题
+| 生命周期 | 实例或状态 | 恢复方式 |
+| --- | --- | --- |
+| 应用/CLI 命令 | ProviderService、配置快照；Desktop 另有窗口、设置和 DesktopChatService | YAML 与凭据实现。 |
+| 项目打开期间 | ProjectService/数据库、ChatService、Catalog、资料服务与 Tokenizer 池 | 项目文件和 SQLite；ChatService.open 恢复未完成压缩和 ModelCall 状态。 |
+| Conversation | ProjectToolRuntime、已加载版本、退出前授权 | Runtime 懒创建；版本从成功 Catalog get 的 Tool Message 恢复，授权只在内存。 |
+| Session | System Prompt 快照、当前消息、继承的 CompactionJob、预算 | SQLite 按当前 Session 与 inherited_compaction_job_id 精确读取。 |
+| 一次用户发送 | Provider 执行快照、用量、每轮文本/Reasoning/Tool Call | 完整消息逐条落库，未完成流缓冲不作为完整 Assistant Message 保存。 |
 
-1. Electron 中 `node:sqlite`、sqlite-vec、`node-llama-cpp` 与现有 Worker 的最终进程承载和打包方式。
-2. 跨 Conversation 历史查询的范围、权限和权威等级。
-3. 多语言 Source 何时生成多套 Embedding，以及不同语言结果如何融合。
-4. 资料更新后 Chunk ID 的继承和既有引用迁移。
-5. 何种规模和指标能够证明需要从精确向量检索升级到 ANN。
-6. v0.3 的 CDM v1、作品迁移、Draft、版本和阶段 Agent 最终边界。
+Catalog 不保存 Conversation 授权，Runtime 不持有 Session ID。压缩不清空同一 Conversation 的加载和授权状态。
 
-这些问题保留在对应领域文档中；本文件只记录它们对系统边界的影响，不提前给出实现。
+### 5.3 Tool 清单与入口接线
+
+| Tool | 实现文件 | 披露 / 审批 | CLI chat | Desktop chat |
+| --- | --- | --- | --- | --- |
+| list_project_documents | [document-tools.ts](../packages/agent/src/tool/document-tools.ts) | full / auto | 注册 | 注册 |
+| read_project_document | 同上 | full / auto | 注册 | 注册 |
+| write_project_document | 同上 | full / ask | 注册 | 注册 |
+| read_project_instructions | [project-instructions-tools.ts](../packages/agent/src/tool/project-instructions-tools.ts) | catalog / auto | 注册 | 注册 |
+| append_project_instructions | 同上 | catalog / ask | 注册 | 注册 |
+| set_project_instructions | 同上 | catalog / ask | 注册 | 注册 |
+| search_conversation_history | [conversation-history-tools.ts](../packages/agent/src/tool/conversation-history-tools.ts) | catalog / auto | 注册 | 注册 |
+| read_conversation_message | 同上 | catalog / auto | 注册 | 注册 |
+| list_materials | [knowledge-tools.ts](../packages/agent/src/tool/knowledge-tools.ts) | full / auto | 注册 | 未注入 |
+| search_knowledge | 同上 | full / auto | 注册 | 未注入 |
+| read_material_context | 同上 | catalog / auto | 注册 | 未注入 |
+| project_tool_catalog | [project-tool-catalog.ts](../packages/agent/src/tool/project-tool-catalog.ts) | full / auto | 可用 | 可用 |
+
+CLI 显式打开 KnowledgeToolService，以 `{ knowledge, provider }` 注入。Desktop.createActiveProject 当前仅以 `{ provider }` 打开 ChatService，独立 MaterialService 没有自动进入 Catalog。Catalog 只有 knowledge 非空才注册三个知识 Tool。
+
+所以当前是 **11 个业务 Tool 加一个 Catalog 已实现，Desktop 注册其中 8 个业务 Tool 加 Catalog**。旧文档“Desktop 模型已调用 RAG Tool”的描述与本次源码接线不一致；本文不据此推定过去验收使用的运行版本。
+
+审批只发送静态 approvalLabel。退出前授权按 Runtime 内 name@version 记忆，项目关闭销毁 Runtime 时也清空；不持久化批准参数，没有通用的正文 Diff 预览。
+
+### 5.4 当前发送流程
+
+```mermaid
+sequenceDiagram
+    participant H as CLI 或 DesktopChatService
+    participant C as ChatService
+    participant DB as Conversation/Session Repository
+    participant P as ProviderService/ModelExecution
+    participant T as ProjectToolRuntime
+    participant S as 文档、知识或指令服务
+    H->>C: send(projectId, conversationId?, prompt, signal)
+    C->>P: createExecution 冻结配置
+    C->>DB: 创建/读取 Conversation，取得初始或当前 Session
+    C->>DB: 保存 User Message
+    loop 最多 maxToolRounds 轮
+        C->>T: 获取当前可调用 Tool 定义
+        C->>DB: 当前指令、继承摘要、当前 Session 消息
+        Note over C: ContextBuilder 组装请求；ModelCall begin
+        C->>P: execution.send(request, signal)
+        P-->>C: ModelEvent 流与完整 Tool Call
+        C-->>H: 回调转发事件
+        Note over C: ModelCall finish
+        alt 有 Tool Call
+            C->>DB: 保存 Assistant Content/Reasoning/Tool Calls
+            C->>T: 按返回顺序 execute
+            T->>T: 可调用性、输入 Schema、审批
+            opt ask 且无临时授权
+                T->>H: approvalLabel
+                H-->>T: reject / allow_once / allow_until_exit
+            end
+            T->>S: 获准后通过可信作用域调用
+            S-->>T: 业务结果
+            T-->>C: ok + tool名称/版本 + data或error
+            C->>DB: 保存每条 Tool Result Message
+        else 有有效正文且无 Tool Call
+            C->>DB: 保存最终 Assistant，更新 Session 预算
+            C-->>H: ChatTurnResult，含本轮真实消息
+        end
+    end
+```
+
+每个模型请求单独记录 ModelCall；消息完成后插入，不把每个 delta 写入 SQLite。Tool 顺序执行。完整回合不是跨网络的大事务，保存文档与 Tool Result 也不是同一事务；中断时可能已有 Tool Call 或文件副作用但缺少 Result，恢复不自动重放写入。
+
+send 会拒绝 compacting Session，并在最终回答后更新预算，但不自行压缩，也没有每轮预算硬阻塞。CLI 的预检/压缩在交互层，Desktop 没有相同接线。取消信号传给 Provider 和桌面审批等待；公共 Tool.execute 不接收信号，不能承诺全部工具协作取消。
+
+### 5.5 压缩流程
+
+```mermaid
+flowchart LR
+    CLI["CLI 回合后预算检查 / 手动命令"] --> CALL["ChatService.compactConversation"]
+    CALL --> FREEZE["消息边界与前次摘要"]
+    FREEZE --> JOB["SessionRepository.beginCompaction"]
+    JOB --> PROJ["User/Assistant Content + Tool 白名单事件"]
+    PROJ --> FIT{"Payload 在安全上限内？"}
+    FIT -->|"是"| ONE["独立摘要请求"]
+    FIT -->|"否"| SEG["完整回合与 Tool 原子单元分段"]
+    SEG --> REDUCE["分段摘要 + 单层 Reduce"]
+    ONE --> CHECK["非空、非 length、无 Tool Call、长度校验"]
+    REDUCE --> CHECK
+    CHECK --> COMMIT["单事务：旧 Session closed、新 Session active、Job.summary"]
+    COMMIT --> INPUT["CLI 解除提交阻塞；用户再次主动发送"]
+```
+
+输入排除 Reasoning、项目指令全文、文档/RAG Tool 原文及写入参数正文。未知/版本不匹配 Tool 降级为最小状态。摘要是参考记忆，不升级为作品事实。
+
+失败将来源 Session 恢复 active；启动时未完成 Job 标为失败。当前单层 Map-Reduce 的 Reduce 仍超限时失败，没有递归归并。摘要在 compaction_jobs.summary，没有独立 session_summaries 表。
+
+## 6. Provider、配置与凭据
+
+ProviderService 管理模型选择、能力校验、配置更新与 Provider 缓存。ChatService 从 ModelMessageSender.createExecution 取得模型、参数、能力和 send 的快照；Conversation 不绑定模型，同一操作不会因设置改变而换模型。
+
+[OpenAICompatibleProvider](../packages/model-providers/src/openai-compatible-provider.ts) 负责 POST /chat/completions、SSE、Tool 参数拼接与统一 ModelEvent；[http-errors.ts](../packages/model-providers/src/http-errors.ts) 处理连接、流空闲、总超时和错误。协议层不执行工具、不拥有会话数据库；ModelCall begin/finish 在 ChatService/CompactionService 中。
+
+CLI 的 [EnvironmentProviderCredentialStore](../packages/model-providers/src/provider-service.ts) 读取 CLEODOC_API_KEY。Desktop 的 [DesktopCredentialStore](../apps/desktop/src/main/desktop-credential-store.ts) 由 Main 注入 safeStorage，加密文件在用户配置目录。Renderer 可以提交新输入的密钥，但不能从存储读回，只收到配置状态和掩码长度。
+
+软件配置为发行默认 resources/config/software-default.yaml 与用户 config.yaml；state.yaml 保存应用状态。启动形成只读快照，不监听手工编辑；Provider 的已实现设置保存方法会重载快照，不能笼统描述为所有修改必须重启。主题由 Main 解析，在首次 React 渲染前初始化 Renderer。
+
+## 7. 资料、文档协议与本地 RAG
+
+### 7.1 知识系统模块图
+
+```mermaid
+flowchart TB
+    HOST["CLI / DesktopProjectRuntime"] --> MAT["MaterialService"]
+    TOOL["knowledge-tools.ts"] --> KTS["KnowledgeToolService"]
+    KTS --> MAT
+    MAT --> FILE["material-files / text-decoding / material-validation"]
+    MAT --> MR["MaterialRepository：Source 投影"]
+    MAT --> PARSE["parseDocument / detectDocumentLanguages"]
+    PARSE --> CDM["cdm：临时结构与严格 Schema"]
+    MAT --> IDX["MaterialIndexer"]
+    IDX --> CHUNK["chunkDocument：ChunkDraft + 字节范围"]
+    IDX --> POOL["MaterialTokenizerPool"]
+    IDX --> KR["KnowledgeChunkRepository：Chunk、Exact、FTS"]
+    IDX --> VE["SqliteVectorIndex：精确余弦"]
+    IDX --> FUSION["fuseAndSelectHybridResults：RRF 与预算"]
+    IDX --> EI["MaterialEmbeddingIndexer"]
+    EI --> WORKER["runEmbeddingWorkerTask / embedding-worker"]
+    EI --> ER["ChunkEmbeddingRepository：待生成与防陈旧写回"]
+    MAT --> CTX["KnowledgeContextRepository：相邻 Chunk"]
+    POOL --> MODEL["注入的模型能力：GGUF Tokenizer 与推理"]
+    WORKER --> GGUF["Worker 自行打开 NodeLlamaCppEmbeddingRuntime"]
+```
+
+模型能力由应用组合层注入；跨 Worker 的是模型定义与任务数据，不是宿主 JavaScript 对象。Document Ingestion 只消费 Tokenizer 接口，不直接引用 node-llama-cpp。
+
+### 7.2 实际摄取顺序
+
+1. MaterialService.addFile/addText 同步 Source 投影、校验唯一 title 和目标文件名；导入边界完成 BOM/UTF-8/GB18030 解码，不改外部原件。
+2. addContent 检查 Hash。不同 title/目标文件通过检查但内容重复时返回已有 Source、created=false，并非所有重复内容都报错。
+3. 写入新资料前解析 CDM、检测语言、使用主语言 GGUF Tokenizer 生成 ChunkDraft。解析或切片失败时尚未提交新事实文件。
+4. 安全写入资料副本、Source JSON、临时 CDM，再 upsert Source、写切片预览和替换 Chunk/FTS；失败尝试回滚本次文件与投影。这是补偿流程，不是跨存储事务。
+5. Desktop.importMaterial 在新资料建立后单独 embedIndex；它按语言处理项目全部待生成向量，不只按新 Source ID 过滤。Embedding 失败可保留已落盘资料，由导入历史提供清理。
+
+状态阶段 sync → extract → chunk → embed 只是粗粒度进展，不表示每阶段已持久化。导入不提供 UI 取消/重试；历史最多 50 条，关闭或切换项目清空。
+
+### 7.3 检索与向量边界
+
+MaterialService.searchHybrid 进入 MaterialIndexer.searchHybrid，先同步资料投影，再限定当前项目/material，依次执行 Exact、FTS、Query Embedding/Vector。三路逻辑并列，当前不是 Promise.all 并行查询。
+
+候选交给 rag/hybrid-retrieval.ts：按 Chunk ID 融合 RRF，跳过同 Source 高度重叠范围，再应用结果数、Unicode 字符预算和单来源占比。RetrievalContext 只含最终采用项。可恢复向量错误记录诊断码后继续 Exact/FTS。
+
+向量为归一化 Float32 Little-Endian BLOB。database/sqlite-vector-index.ts 使用 sqlite-vec 精确余弦，没有 vec0、ANN 或独立向量数据库。批次写回通过 [ChunkEmbeddingRepository](../packages/database/src/chunk-embedding-repository.ts) 核对原始快照，过期结果丢弃。
+
+KnowledgeToolService 将结果压成 title + chunkId + content，校验项目、资料 title、索引状态和邻接归属。Source UUID、Hash、绝对路径、距离和排序诊断不进入模型结果。普通检索不持久化；实际发给模型的证据保存在版本化 Tool Result Message。
+
+### 7.4 CDM 当前边界
+
+CDM 用于资料解析临时结构；长期 Chunk 定位依靠 Source、当前 UTF-8 原件 Hash 与半开字节范围，不依赖临时 Node ID。临时 CDM/切片预览可删可重建。
+
+作品未迁移为 CDM，阅读和文档服务仍处理 Markdown/TXT。draft-1 不是正式 v1，XML/Node ID 能力不代表已实现节点编辑、Revision、Draft 或编辑器往返。正式引用 source 绑定、资料改名和 Chunk ID 继承仍待确定。
+
+## 8. 数据架构与事实源
+
+### 8.1 数据归属图
+
+```mermaid
+flowchart TB
+    subgraph PORTABLE["项目事实文件"]
+        MANIFEST["cleo.project.json"]
+        MANUSCRIPT["manuscript：Markdown/TXT"]
+        MATERIAL["materials：原格式 UTF-8 副本"]
+        META["sources/metadata：Source JSON"]
+    end
+    subgraph SQLITE[".cleo/project.sqlite：Schema v12"]
+        CHAT["conversations / conversation_sessions / messages"]
+        COMP["compaction_jobs：含 summary"]
+        AUDIT["model_calls / compaction_job_model_call_mapping"]
+        INST["project_instruction_revisions"]
+        SOURCES["sources"]
+        CHUNKS["knowledge_chunks / knowledge_chunk_fts"]
+        VECTOR["embedding_models / chunk_embeddings"]
+        HISTORY["conversation_message_fts"]
+        CHAT --> HISTORY
+        CHAT --> COMP
+        COMP --> AUDIT
+        SOURCES --> CHUNKS
+        CHUNKS --> VECTOR
+    end
+    MATERIAL -->|"验证 Hash 与读取内容"| SOURCES
+    META -->|"同步投影"| SOURCES
+    DERIVED[".cleo/derived：临时 CDM、切片 JSON"]
+    MATERIAL --> DERIVED
+    USER["用户目录：config.yaml / state.yaml / 加密凭据"]
+```
+
+SQLite 内部箭头是关联或派生方向，不是完整外键图。
+
+| 数据 | 当前事实源 | 是否可从作品/资料重建 |
+| --- | --- | --- |
+| 项目身份、名称、语言 | cleo.project.json | 不能。 |
+| 作品正文 | manuscript 文件 | 不能；聊天记录不替代作品备份。 |
+| 资料正文/名称/语言/来源 | materials + sources/metadata | 不能；验证两者一致后才能恢复投影。 |
+| Conversation/Session/Message/Reasoning/Tool Call与Result | SQLite 会话表 | 不能，当前没有权威 JSONL。 |
+| 摘要、冻结边界、压缩状态 | compaction_jobs 与 Session 继承关系 | 不能假定无损重算，完整原消息仍保留。 |
+| 当前项目指令及历史 | project_instruction_revisions | 不能；作品项目内 AGENTS.md 不被导入。 |
+| 模型身份/选项/用量/状态 | model_calls 与压缩映射 | 不能，不保存完整响应。 |
+| Source 投影、Chunk、FTS、向量 | SQLite 知识表 | 可按当前事实文件、算法与模型重建；资料变化后的旧 Chunk 引用继承未决。 |
+| 临时 CDM、切片检查 JSON | .cleo/derived | 可以，不是检索读取源。 |
+| UI 草稿、流缓冲、临时授权、导入历史 | 进程内存 | 不持久化，不能承诺重启恢复。 |
+
+“SQLite 不是作品唯一事实源”不等于“整个数据库可删后重建”。会话、项目指令和审计目前只有数据库事实源。
+
+### 8.2 数据库模块
+
+| 文件 | 数据与机制 |
+| --- | --- |
+| [current-schema.ts](../packages/database/src/current-schema.ts)、[schema-migrations.ts](../packages/database/src/schema-migrations.ts) | 完整 v12，v8→v9→v10→v11→v12 前向迁移。 |
+| [conversation-repository.ts](../packages/database/src/conversation-repository.ts) | Conversation 创建、消息追加、全历史/最近可见历史、Catalog 恢复消息。 |
+| [session-repository.ts](../packages/database/src/session-repository.ts) | 当前 Session、预算、压缩事务、启动恢复、同 Conversation 已关闭历史 FTS/精读。 |
+| [model-call-repository.ts](../packages/database/src/model-call-repository.ts) | 每次模型 begin/finish、压缩调用关联、未完成调用恢复。 |
+| [project-instruction-repository.ts](../packages/database/src/project-instruction-repository.ts) | 追加式指令 Revision、恢复、并发检查。 |
+| [material-repository.ts](../packages/database/src/material-repository.ts) | Source 同步、唯一 title/Hash、删除。 |
+| [knowledge-chunk-repository.ts](../packages/database/src/knowledge-chunk-repository.ts) | Chunk 替换、索引状态、Exact/FTS、FTS 重建。 |
+| [knowledge-context-repository.ts](../packages/database/src/knowledge-context-repository.ts) | 当前项目 Source/Chunk 相邻上下文。 |
+| [chunk-embedding-repository.ts](../packages/database/src/chunk-embedding-repository.ts)、[sqlite-vector-index.ts](../packages/database/src/sqlite-vector-index.ts) | 模型、待生成向量、版本校验写回、覆盖与精确检索。 |
+
+ProjectDatabase 使用 WAL、外键、busy_timeout、synchronous=FULL、单写队列与 BEGIN IMMEDIATE 短事务。查询同步执行，模型调用/解析不在写事务中。新库直接创建 v12，支持完整 v8–v11 顺序升级，拒绝更旧和未来版本。版本门禁不代表损坏库能自动修复；Desktop 打开另执行 quickCheck。
+
+Message 有禁止 UPDATE 的 Trigger，FTS 使用 External Content。Reasoning 独立保存，不进入历史 FTS/压缩。Assistant Message 单向引用 ModelCall，ModelCall 不拥有 Conversation。
+
+### 8.3 文件与安全边界
+
+```text
+项目根目录/
+├─ cleo.project.json
+├─ manuscript/                  当前作品；未迁移原生 CDM
+├─ materials/                   导入 UTF-8 副本
+├─ sources/metadata/            可移植 Source JSON
+└─ .cleo/
+   ├─ project.sqlite            会话、指令、审计、知识投影
+   ├─ derived/documents/        可重建临时 CDM
+   ├─ derived/chunks/           可重建切片检查 JSON
+   ├─ logs/                    显式开启的 CLI Debug
+   ├─ backups/                 数据库备份位置
+   ├─ blobs/                   创建时预建；不是已实现的版本引擎
+   └─ models/                  创建时预建；不代表发行模型由此加载
+
+用户配置目录/
+├─ config.yaml
+├─ state.yaml
+└─ credentials/                Desktop 操作系统保护的凭据
+```
+
+默认 YAML/GGUF 在应用资源目录，由宿主解析。当前没有 .cleo/agent/sessions/*.jsonl 权威存储，不把候选目录混进现状。
+
+[atomic-file.ts](../packages/project/src/atomic-file.ts) 使用同目录临时文件、文件 sync、rename 和可用时目录 sync。[safe-path.ts](../packages/project/src/safe-path.ts) 拒绝绝对路径、路径穿越和符号链接；模型不能通过 Tool Input 指定 Project ID。文件与数据库无法用一个 SQLite 事务同时提交，资料流程靠有序写入与补偿处理失败。
+
+## 9. 面向 pi 迁移的现有边界清单
+
+本节列出现有职责与讨论接口，不确定最终 SDK、JSONL Schema、迁移表或实施阶段。替换通用 Agent 机制的方向已经确认，具体方案在本文基线上继续讨论。
+
+| 讨论对象 | 当前代码 | 后续方案需要回答 |
+| --- | --- | --- |
+| Loop 与模型事件 | ChatService.send、ModelMessageSender、DesktopChatEventStream | 哪些执行职责交给 pi，CLI/Desktop 保留什么稳定门面和事件投影？ |
+| Tool 协议与调度 | Tool、Catalog、Runtime、四组业务 Tool | 如何删除重复 dispatcher，保留 Schema、发现语义、版本化证据和项目范围？ |
+| 权限与审批 | Runtime 授权、Desktop pending approvals、CLI handler | 固定规则、三选一、迟到响应、取消、最终参数检查由谁拥有？ |
+| 上下文与压缩 | ContextBuilder、预算、CompactionService、CLI 输入门 | 通用机制与中文摘要、证据隐私、草稿规则如何分开？ |
+| JSONL 会话事实源 | Conversation/Session/Message Repository、历史 FTS、Catalog 恢复 | Conversation 与框架 Session 如何映射，旧 ID、摘要、Tool 配对、搜索和重开如何迁移？ |
+| 会话外 SQLite | 项目指令、ModelCall、Source/Chunk/FTS/Embedding | 哪些继续保留，哪些变成可重建投影？会话改 JSONL 不代表删除整个数据库。 |
+| Provider 与凭据 | ProviderService、协议适配、安全存储 | 网络协议是否一起交给 pi，配置、超时、能力与逐次审计如何保持？ |
+| 作品与知识服务 | DocumentService、MaterialService、KnowledgeToolService、CDM、RAG | 如何让框架工具调用这些服务，同时不使领域服务反向依赖框架？ |
+| 宿主生命周期 | CLI 关闭、Desktop 候选切换/任务/审批释放 | 如何避免双引擎驱动同一会话，如何处理切换与中断中的写入？ |
+| 发行与依赖 | package.json、electron.vite.config.ts、打包脚本 | Node 要求、动态加载、Worker 和安装版如何验证？ |
+
+[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)统一记录目标架构、SDK 接入与验收要求，不代表迁移完成。本轮不修改生产依赖、不切换会话事实源、不增加插件或 UI 入口。
+
+## 10. 代码现状与旧设计描述的差异
+
+| 旧描述或容易产生的理解 | 本次核对结果 |
+| --- | --- |
+| 统一的 Application Services 模块 | 服务分布在 project、knowledge、agent、model-providers，由宿主组合。 |
+| Desktop 模型已使用 RAG Tool | 当前没有注入 KnowledgeToolService，CLI 已接入。 |
+| ChatService 自动完成压缩闭环 | Core 提供能力，自动触发/提交门主要在 CLI，Desktop 未接线。 |
+| Exact、FTS、Vector 并行 | 当前顺序执行。 |
+| 创建 Conversation 就创建 Session | Repository 只建 Conversation，初始 Session 在 ChatService.send 创建/取得。 |
+| 切换项目前始终先关闭旧项目 | 先完成候选初始化和状态保存，再发布替换并释放旧资源。 |
+| Catalog 缓存所有 JSON Schema | 目录持有 Tool 实例；当前取定义时调用 z.toJSONSchema，不能宣称已有完整定义缓存。 |
+| 节点编辑、Draft、版本属于当前 v0.3 | PRD/专题有旧口径，开发计划将其放到 v0.4，且后续计划现已暂停。 |
+| SQLite 全部可重建 | 会话、指令、审计不可由资料重建，JSONL 尚未成为事实源。 |
+| UI 草稿发送失败或退出必定恢复 | 草稿只在 Renderer 内存；ChatPanel 发送时清空，错误分支未显式恢复已提交文本。 |
+| 进入设置会保留同一个聊天实例 | FeatureArea 条件渲染 SettingsWorkspace，卸载 CreativeWorkspace/ChatPanel；返回后会话内存与未发送草稿不由父层恢复，文档标签状态仍保留。 |
+
+这些是现状说明，不是本轮修复清单，也不自动恢复原计划。后续先讨论 pi 职责和会话数据，再决定保留、替换与另行修复的行为。
+
+## 11. 工程边界与实现约束
+
+本节约束具体工程实现，不承担长期开发原则或版本排期。模块与源码映射以第 2～3 节为准，pi 目标职责以[已通过的目标架构](./PI_AGENT_MIGRATION_DESIGN.md#2-目标架构)为准，不把当前自研 Agent 或 Provider 包固定为未来架构。
+
+- 使用 TypeScript 和 Node.js 构建模块化单体；Core 不依赖 Electron、React、DOM 或浏览器存储。底层 package 不反向依赖 apps 或 UI。
+- 当前 CLI 与 Desktop 通过宿主装配使用 Core/Application Service；Renderer 不复制项目、数据库、RAG 或模型调用逻辑。后续 CLI 废弃按开发计划执行，不要求继续双端接入。
+- CDM、领域 JSON 和导入原始资料是目标可移植事实源；当前 Markdown/TXT 作品在明确的 CDM 过渡方案实施前按现状保存，不能静默改写。事实源和缓存的当前清单见第 8 节。
+- SQLite 保存索引、向量、知识投影、任务状态及部分不可重建运行记录，不能把整个数据库当作可删除缓存；作品和资料不得只有 SQLite BLOB 副本。
+- 索引损坏、Embedding 失败和应用中断不得损坏原始作品，派生缓存必须可重建。
+- 项目知识库完全隔离，禁止跨项目检索；个人资料只有经过显式链接才能被项目使用。
+- 项目内资源访问必须解析并校验真实路径边界，防止路径穿越。显式选择的外部导入来源经导入边界读取，不授予工具任意外部文件访问。
+- 应用参数、项目文件、模型输出和 IPC 等外部输入边界使用 Zod 或等价显式 Schema 校验；Provider 不得静默切换模型或供应商。
+- 远程模型只接收当前任务选出的证据，不默认上传整个项目。凭据规则见[配置设计](./SOFTWARE_CONFIGURATION_DESIGN.md)，工具与保存规则见[Tool Call 设计](./TOOL_CALL_DESIGN.md)。
+
+现有包职责中 cdm 为协议、document-ingestion 为解析切片、project 为项目/文档服务、database 为 SQLite/Repository、knowledge 为资料服务、rag 为检索与模型适配、agent 为自研运行、model-providers 为当前模型接入，config/contracts 为共享支持。versioning/diff 属于未实施的原 v0.4 计划，不因目录规划成为本次迁移交付项。

@@ -1,5 +1,9 @@
 # CleoDoc 数据库设计
 
+> pi 目标架构已通过。本文仍记录当前 Schema v12；新格式计划在 M2 采用 v13，把会话迁往 pi JSONL、指令迁往 revision 文件，保留知识投影与独立审计记录。不提供旧项目升级；逐表结构实施前固定。边界与验证见[新项目存储](./PI_AGENT_MIGRATION_DESIGN.md#51-新项目存储)，不能将此计划视为已经执行的数据库变更。
+
+> 新会话模型统一为 pi Session，不保留 SQL Conversation 或外部 conversation.json。身份、标题与项目标记复用原生 header/session_info/custom 条目；审计使用原生 sessionId 逻辑引用，不依赖旧会话外键。详见[会话模型](./PI_AGENT_MIGRATION_DESIGN.md#5-session-与数据归属)。
+
 > 当前基线：完整 Schema v12
 >
 > 实现：`packages/database`，每个 Project 使用 `.cleo/project.sqlite`
@@ -23,6 +27,10 @@ SQLite 保存两类数据：
 - 同一项目写入通过单写入队列串行化。
 - Provider 调用、文档解析、Tokenize、Embedding 和 Diff 不在写事务中运行。
 - 文件先安全写入事实源，再以短事务更新数据库投影。
+- 事实源写入使用临时文件、同步和原子替换等防损坏策略；不能用数据库事务替代文件提交的安全保证。
+- Chunk、Embedding 与抽取结果绑定内容校验值及模型/算法版本。更新仅影响变化的 Chunk；异步结果提交前再次核对来源版本，过期结果丢弃或重排队。
+- 删除资料时同步清理 FTS、向量和关联缓存，不留下可检索的孤立数据。
+- SQLite BLOB、索引缓存和模型文件不作为项目可移植事实源提交。
 - `sqlite-vec` 扩展只由 `SqliteVectorIndex` 在首次使用时短暂允许加载，完成后立即关闭扩展加载。
 
 ## 3. Schema 版本
@@ -36,6 +44,8 @@ SQLite 保存两类数据：
 - v11→v12 删除重复保存聊天正文的 `generations` 和仅服务于该表的 `generation_model_call_mapping`；Message、ModelCall 和压缩调用映射保持不变。
 
 这些升级是当前发行物必须支持的兼容路径，不再保留更早开发期迁移。
+
+正式发布后的数据库 Schema 变化必须继续提供前向 migration。具体基线、受支持旧版本和迁移路径在本文维护，不写入 AGENTS.md；当前 v12 发行物的兼容路径与 pi 新格式不兼容旧项目的方案分别按各自状态执行，不能提前改变打开行为。
 
 ## 4. 关系概览
 

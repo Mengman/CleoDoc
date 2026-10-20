@@ -1,5 +1,7 @@
 # CleoDoc 软件配置设计
 
+> pi 迁移继续以 config 和 Desktop 系统安全凭据为唯一配置/密钥来源，不自动启用 pi 用户目录中的配置、凭据或扩展。模型协议迁入 pi；设置映射、制品约束与禁用隐式 fallback 见[迁移详细方案第 4 节](./PI_AGENT_MIGRATION_DESIGN.md#4-pi-sdk-接入)。本文字段仍为当前实现，映射在实施阶段同步。
+
 > v0.1 基线：默认 YAML、用户字段覆盖、进程内只读快照
 >
 > 配置格式：YAML

@@ -1,10 +1,26 @@
 # CleoDoc Tool Call 技术设计
 
+> 本文记录旧自研 Tool 基线，不再作为目标 Runtime 设计。已通过的架构使用集中 `agent-tools` 接入 pi 内置工具与 CleoDoc 工具，复用 pi 原生执行；项目工具走 project 用例，独立 Web 工具调用网络能力。具体装配、审批与提交规则见[工具与授权](./PI_AGENT_MIGRATION_DESIGN.md#6-工具与授权)。现有规则按业务语义保留，不要求兼容旧工具名称、数量或接口。
+
+> 权限迁移已简化：工具提供授权标记、消息模板和 getAuthKey。模板用实际参数生成请求，getAuthKey 自行决定缓存范围，不从模板推导；项目公共隔离下按工具名＋键匹配总是允许，持续至程序退出。目录检查独立于授权扩展，三选一保留。见[工具授权设计](./PI_AGENT_MIGRATION_DESIGN.md#6-工具与授权)，流程已确认、代码未实施；下文仅记录旧源码行为。
+
 > v0.1 基线：公共 Tool 契约、ProjectToolCatalog、Conversation 级 Runtime 和下列 11 个业务 Tool
 >
 > 适用范围：CleoDoc Core、CLI 和未来桌面端
 
 ## 1. Tool Call 设计原则
+
+### 现有 Agent 运行与内容保存约束
+
+以下记录当前 Core/CLI 和已实现 Desktop 的业务基线。pi 迁移的 Session、工具执行与权限交互以顶部链接的目标专题为准，不要求保留旧接口或 CLI 输出形式。
+
+- 当前模型协议仅支持 OpenAI-compatible；额外 Provider 接入必须进入明确计划，pi 接管协议不等于自动开放全部供应商。
+- 统一处理流式文本、取消、Tool Call、Token 用量及鉴权、限流、超时和上下文超限错误。
+- 工具参数显式 Schema 校验，项目工具只访问任务已授权的项目范围；运行设置最大轮数、上下文预算、超时和取消信号。
+- 当前 CLI 中自动允许的工具静默执行，需要授权才展示审批；原始 Tool Result 返回模型并按当前 Message 协议持久化，不直接作为普通 CLI 输出展示。
+- 模型生成内容不得直接覆盖正式作品。当前保存/覆盖需要用户明确决定；ChangeSet 与更完整编辑语义属于原 v0.4 待规划内容。
+- 实际发送给模型的 RAG 证据能通过版本化工具结果还原；普通检索不把 Query、候选和结果写成数据库审计。
+- 日志默认不记录正文、资料原文、完整 Prompt、模型响应或密钥。凭据的读取和加密持久化见[软件配置设计](./SOFTWARE_CONFIGURATION_DESIGN.md#4-provider模型与密钥)。
 
 Tool 是非确定性的 LLM 与确定性的 CleoDoc Core 之间的操作契约，也是面向 Agent 的用户界面。Tool 的质量直接决定 Agent 能否正确理解环境、采取行动、利用反馈并从错误中恢复。后续所有 Tool 设计必须遵守以下原则。
 
