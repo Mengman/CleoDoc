@@ -73,10 +73,10 @@ DocumentService.save 的 options 可指定 overwrite、expectedContentHash 与 s
 
 ## 6. 验收入口
 
-运行 npm run test:m3。三个专项文件通过真实 pi dispatch、真实项目/SQLite 和 fake 模型验证：
+运行 npm test -- packages/agent-tools/src。三个专项文件通过真实 pi dispatch、真实项目/SQLite 和 fake 模型验证：
 
 - authorization.test.ts：三种决定、跨 Session 缓存、文件/工具/项目/应用生命周期隔离、原生 hook 改参、固定执行快照、取消与迟到决定、嵌套调用以及错误接入拒绝。
 - file-tools.test.ts：读取版本、原生替换与 Diff、过期覆盖拒绝、提交前并发修改、遍历/绝对路径/符号链接、审批期间重定向、提交后取消、TXT 只读、UTF-8 校验与错误脱敏。
 - material-tools.test.ts：实际资料导入/索引后的低风险零审批链路、RAG 与相邻片段、来源约束、参数范围及显式工具白名单。
 
-没有为函数拆分或类型调整单独添加单元测试。M5 已接入实际界面三选一与取消，见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。真实供应商/GGUF 仍待验收；M6 的 Web 专项入口为 npm run test:m6、validate:m6 与 validate:m6:electron。
+没有为函数拆分或类型调整单独添加单元测试。M5 已接入实际界面三选一与取消，见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。真实供应商/GGUF 仍待验收；M6 的 Web 专项入口为 npm test -- packages/agent-tools/src/web-access.test.ts、validate:web:live 与 validate:desktop:interaction。

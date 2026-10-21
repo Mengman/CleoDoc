@@ -5,8 +5,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import { createChatFixture, type ChatFixture } from "../../../test/pi-chat-fixture.js";
 import { readSystemInstructions, SoftwareConfigService } from "../../config/src/index.js";
-import { createValidationHost } from "./pi-validation/host.js";
-import { createSessionResourceLoader } from "./session-resources.js";
+import { createPiSessionFixture } from "../../../test/pi-session-fixture.js";
 import { checkpointSession, scanSessionFiles } from "./session-files.js";
 
 const fixtures: ChatFixture[] = [];
@@ -210,18 +209,10 @@ describe("native pi session files", () => {
       }),
       project: (await instructions.read()).content,
     };
-    const host = await createValidationHost({
+    const host = await createPiSessionFixture({
       root: fixture.root,
       cwd: fixture.directory,
-      resources: async (settingsManager, agentDir) => {
-        // Load only the supplied system and project instruction readers.
-        return createSessionResourceLoader({
-          cwd: fixture.directory,
-          agentDir,
-          settingsManager,
-          getInstructions: () => snapshot,
-        });
-      },
+      getInstructions: () => snapshot,
     });
     try {
       expect(host.session.systemPrompt).toContain("DEFAULT_SYSTEM_SENTINEL");

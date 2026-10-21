@@ -49,8 +49,8 @@ API Key 通过 Main 的系统安全存储保护，只向对应 Provider 的运�
 
 ## 验证和检查
 
-- `npm run test:m5`：原生 SDK/SQLite 集成与确定性 fake 模型，覆盖实际资料/RAG、三种决定及缓存、并行/取消/关闭、长历史/压缩、模型选择与安全 UI 投影。
-- `npm run validate:m5:electron`：构建后启动隔离的隐藏 Electron 窗口，使用真实 Renderer、Preload、可信 IPC、项目与 Session；只替换模型推理和测试索引能力。实际点击检索、审批、写入/编辑、正文刷新、改名、设置切换、A/B 并行与停止、重开，输出 report.json 和截图到 `.npm-cache/desktop-m5/`。
+- `npm test -- apps/desktop/src`：原生 SDK/SQLite 集成与确定性 fake 模型，覆盖实际资料/RAG、三种决定及缓存、并行/取消/关闭、长历史/压缩、模型选择与安全 UI 投影。
+- `npm run validate:desktop:interaction`：构建后启动隔离的隐藏 Electron 窗口，使用真实 Renderer、Preload、可信 IPC、项目与 Session；只替换模型推理和测试索引能力。实际点击检索、审批、写入/编辑、正文刷新、改名、设置切换、A/B 并行与停止、重开，输出 report.json 和截图到 `.npm-cache/desktop-interaction/`。
 - 全仓库继续执行 format:check、lint、typecheck、test、build 与 desktop:build。
 
 人工检查重点：授权消息和三种决定是否清楚；A/B 切换是否符合预期；压缩后完整历史仍可查；保存后正文与 JSONL 重开一致。真实供应商/GGUF、安装包和 Web 工具不由 fake 验证代替，Web 仍属 M6。

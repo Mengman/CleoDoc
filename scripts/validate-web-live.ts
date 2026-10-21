@@ -10,7 +10,7 @@ async function main(): Promise<void> {
   // 1. Create isolated plugin policy, native sessions and deterministic agent responses.
   // 2. Search via actual Exa MCP, fetch a public RFC and read its cached continuation.
   // 3. Report source evidence and release all accepted project work.
-  const parent = path.resolve(".npm-cache", "pi-sdk-m6");
+  const parent = path.resolve(".npm-cache", "web-live");
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(path.join(parent, "public-"));
   const fixture = await createDesktopChatFixture({
@@ -82,6 +82,6 @@ async function call(
 }
 
 void main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : "M6 validation failed");
+  console.error(error instanceof Error ? error.message : "Live Web validation failed");
   process.exitCode = 1;
 });

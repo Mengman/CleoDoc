@@ -26,19 +26,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "test:pi": "vitest run packages/agent/src/pi-validation/pi-sdk-validation.test.ts",
-    "validate:pi": "tsx packages/agent/src/pi-validation/run.ts",
-    "validate:pi:electron": "npm run build && node scripts/validate-pi-electron.mjs",
-    "test:m2": "vitest run packages/database/src/project-storage.test.ts packages/project/src/project-storage.test.ts packages/config/src/system-instructions.test.ts packages/agent/src/session-files.test.ts",
-    "test:m3": "vitest run packages/agent-tools/src/authorization.test.ts packages/agent-tools/src/file-tools.test.ts packages/agent-tools/src/material-tools.test.ts",
-    "test:m4": "vitest run packages/agent/src/pi-sessions.test.ts packages/agent/src/pi-session-lifecycle.test.ts packages/agent/src/pi-http.test.ts packages/config/src/software-config-service.test.ts",
-    "validate:m4": "tsx scripts/validate-pi-m4.ts",
-    "test:m5": "vitest run apps/desktop/src/renderer/src/components/creative/session-view.test.ts apps/desktop/src/main/desktop-chat-service.test.ts apps/desktop/src/main/desktop-llm-settings.test.ts apps/desktop/src/shared/desktop-api.test.ts apps/desktop/src/renderer/src/desktop-chat-client.test.ts apps/desktop/src/renderer/src/components/creative/chat-stream-state.test.ts",
-    "validate:m5:electron": "npm run desktop:build && node scripts/validate-desktop-m5.mjs",
-    "test:m6": "vitest run packages/agent-tools/src/web-access.test.ts",
-    "validate:m6": "tsx scripts/validate-pi-m6.ts",
-    "validate:m6:electron": "npm run desktop:build && node scripts/validate-desktop-m5.mjs --web",
-    "validate:m7:packaged": "node scripts/validate-desktop-m7.mjs"
+    "validate:agent:real-model": "tsx scripts/validate-agent-real-model.ts",
+    "validate:desktop:interaction": "npm run desktop:build && node scripts/validate-desktop-interaction.mjs",
+    "validate:web:live": "tsx scripts/validate-web-live.ts",
+    "validate:desktop:packaged": "node scripts/validate-desktop-packaged.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.3.0",

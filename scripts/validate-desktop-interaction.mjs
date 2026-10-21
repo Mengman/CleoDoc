@@ -6,8 +6,7 @@ import console from "node:console";
 import electron from "electron";
 import { build } from "esbuild";
 
-const webMode = process.argv.includes("--web");
-const parent = path.resolve(".npm-cache", webMode ? "desktop-m6" : "desktop-m5");
+const parent = path.resolve(".npm-cache", "desktop-interaction");
 await mkdir(parent, { recursive: true });
 const root = await mkdtemp(path.join(parent, "electron-"));
 const dependencies = Object.keys(
@@ -37,7 +36,7 @@ const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const child = spawn(
   electron,
-  [path.resolve("scripts/desktop-m5-electron-main.mjs"), root, ...(webMode ? ["--web"] : [])],
+  [path.resolve("scripts/desktop-interaction-electron-main.mjs"), root],
   {
     env,
     stdio: "inherit",
@@ -50,6 +49,6 @@ child.on("error", (error) => {
   process.exitCode = 1;
 });
 child.on("exit", (code) => {
-  console.log(`${webMode ? "M6" : "M5"} Electron evidence: ${root}`);
+  console.log(`Desktop interaction evidence: ${root}`);
   process.exitCode = code ?? 1;
 });

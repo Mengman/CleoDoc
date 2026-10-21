@@ -37,7 +37,7 @@ export async function createDesktopChatFixture(
   // 1. Isolate configuration, SQLite, document storage and application state.
   // 2. Use the same native-session factory and tool approval bridge as the real entry point.
   // 3. Expose user commands and domain facts for functional assertions.
-  const root = await mkdtemp(path.join(tmpdir(), "cleodoc-m5-"));
+  const root = await mkdtemp(path.join(tmpdir(), "cleodoc-desktop-chat-"));
   const config = (
     await new SoftwareConfigService({
       environment: { CLEODOC_HOME: path.join(root, "home") },
@@ -63,7 +63,7 @@ export async function createDesktopChatFixture(
         webAccessPlugin: options.webAccess,
         approvals: desktop.approvals,
         getConfig: () => config,
-        readApiKey: async () => "test-only-m5-key",
+        readApiKey: async () => "test-only-desktop-chat-key",
         readSystemInstructions: async () => "你是 CleoDoc 主笔。",
         streamSimple: (model, context, options) => faux.streamSimple(model, context, options),
       });
@@ -96,7 +96,7 @@ export async function createDesktopChatFixture(
       await runtime.dispose();
       if (
         path.dirname(root) !== path.resolve(tmpdir()) ||
-        !path.basename(root).startsWith("cleodoc-m5-")
+        !path.basename(root).startsWith("cleodoc-desktop-chat-")
       )
         throw new Error("Unexpected fixture cleanup target");
       await rm(root, { recursive: true, force: true });

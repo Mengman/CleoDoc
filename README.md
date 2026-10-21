@@ -46,11 +46,16 @@ npm run build
 npm run desktop:build
 ```
 
-`npm run test:m2`、`test:m3`、`test:m4`、`test:m5`、`test:m6` 提供专项回归。`npm run validate:m5:electron` 使用真实桌面界面与隔离样例，模型推理为 fake，结果写入 `.npm-cache/desktop-m5/`。
+专项测试直接筛选目录或文件，例如 `npm test -- packages/agent-tools/src`。
 
-`npm run validate:m6` 使用真实 Exa 搜索与公开 RFC 文档，模型为 fake；`npm run validate:m6:electron` 在真实 Electron 窗口验证三工具及原有桌面链路，推理与 HTTP 为固定样例。
+| 命令                                   | 验证范围                                                    | 外部依赖与结果目录                                                   |
+| -------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------- |
+| `npm run validate:agent:real-model`    | 真实模型、GGUF、资料查询、授权写入、压缩及重开              | 使用当前模型配置和进程密钥；`.npm-cache/agent-real-model/`           |
+| `npm run validate:web:live`            | 真实 Exa 搜索、公开 RFC 读取与分页                          | 访问公网，模型为 fake；`.npm-cache/web-live/`                        |
+| `npm run validate:desktop:interaction` | 真实桌面 UI、审批、正文刷新、改名、并行/停止和三个 Web 工具 | 推理、索引与 Web 传输使用固定样例；`.npm-cache/desktop-interaction/` |
+| `npm run validate:desktop:packaged`    | Windows 运行包、真实 GGUF/RAG、审批、Web、压缩及重启恢复    | 先打包，推理和 Web 传输使用固定样例；`.npm-cache/desktop-packaged/`  |
 
-`npm run validate:m4` 是真实供应商/GGUF 验证入口；运行前先检查脚本，再为当前进程设置 `CLEODOC_API_KEY` 和 `CLEODOC_M4_ALLOW_WRITE=1`，仅授权其独立合成样例。自动测试不使用真实远程模型。
+真实模型验证前先检查 `scripts/validate-agent-real-model.ts`，为当前进程设置 `CLEODOC_API_KEY` 与 `CLEODOC_REAL_MODEL_ALLOW_WRITE=1`，仅授权独立合成样例内的写入。自动测试不使用真实远程模型。
 
 ## Desktop 打包
 
@@ -59,7 +64,7 @@ npm run package:desktop:dir
 npm run package:desktop
 ```
 
-Windows 打包后运行 `npm run validate:m7:packaged`，可在独立配置下检查真实运行包、GGUF、工具、压缩和重启恢复；推理与 Web 使用固定样例。报告与人工发布门见 [发行验收](./docs/PI_RELEASE_VALIDATION.md)。
+Windows 打包后运行 `npm run validate:desktop:packaged`，可在独立配置下检查真实运行包、GGUF、工具、压缩和重启恢复；推理与 Web 使用固定样例。报告与人工发布门见 [发行验收](./docs/PI_RELEASE_VALIDATION.md)。
 
 产物位于 `release/desktop/`。原生依赖应在目标操作系统上构建，GitHub Actions 的 Package Desktop 工作流提供平台制品。安装版与真实模型验收状态以开发计划为准，不由自动化构建代替。
 

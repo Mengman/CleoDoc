@@ -56,9 +56,9 @@ web:
 
 ## 5. 验证与人工检查
 
-- `npm run test:m6`：真实原生 SDK、插件、SQLite 和 Desktop 服务，HTTP 与模型为固定样例。覆盖三工具、来源、分页、同 Session 重开、跨 Session 隔离、取消、超时、响应上限、私网/重定向拒绝、关闭开关、扩展加载失败与资源清理。
-- `npm run validate:m6`：真实 Exa 公共 MCP 搜索及 RFC Editor 文档读取，模型仍为 fake；结果在 `.npm-cache/pi-sdk-m6/`。只访问独立验证样例，不使用用户项目或模型密钥。
-- `npm run validate:m6:electron`：真实隐藏 Electron 窗口，从输入框发送三个工具请求，检查零审批、正文与后续片段，并复验 M5 的完整桌面链路；推理和 HTTP 为固定样例。报告和截图位于 `.npm-cache/desktop-m6/`。
+- `npm test -- packages/agent-tools/src/web-access.test.ts`：真实原生 SDK、插件、SQLite 和 Desktop 服务，HTTP 与模型为固定样例。覆盖三工具、来源、分页、同 Session 重开、跨 Session 隔离、取消、超时、响应上限、私网/重定向拒绝、关闭开关、扩展加载失败与资源清理。
+- `npm run validate:web:live`：真实 Exa 公共 MCP 搜索及 RFC Editor 文档读取，模型仍为 fake；结果在 `.npm-cache/web-live/`。只访问独立验证样例，不使用用户项目或模型密钥。
+- `npm run validate:desktop:interaction`：真实隐藏 Electron 窗口，从输入框发送三个工具请求，检查零审批、正文与后续片段，同时检查正文刷新、改名、并行任务和独立停止；推理和 HTTP 为固定样例。报告和截图位于 `.npm-cache/desktop-interaction/`。
 
 用户检查时可在 Desktop 请求搜索资料，再读取指定结果并继续读取后文。检查来源可追溯、没有公开读取审批、项目重开后对话保留，以及关闭 `web.enabled` 后工具不可用。真实模型自主选工具与最终安装包属于后续人工验收，不由固定推理样例替代。
 

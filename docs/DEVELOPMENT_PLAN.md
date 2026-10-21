@@ -26,12 +26,12 @@
 | 技术细化 | 模块依赖、端口、数据归属、改造顺序、验收门                                                                                    | 已按里程碑逐步实施；剩余能力见 M5～M7。                                      |
 | M0       | 锁定 pi 制品，SDK/JSONL/权限与 Electron 最小验证                                                                              | 已提交 `3fbcc28`；用户已授权继续 M1，结果见第 0.4 节。                       |
 | M1       | filesystem 抽取、material 统一命名、project 用例与 Runtime 生命周期                                                           | 已提交 `c963398`；用户已授权进入 M2，交付见第 0.5 节。                       |
-| M2       | 数据库直接重构、删除历史升级链路、原生 pi Session 与元数据、指令存储、项目独占写入；删除独立 Conversation 层与 ModelCall 审计 | 已提交 `30b8e48`；`npm run test:m2` 验证新存储，生产对话接入等待 M4/M5。     |
-| M3       | 集中工具、单次授权对象保存 args、无参 getAuthKey()、消息模板、公共目录检查与三种决定                                          | 已提交 `eebbae4`；`npm run test:m3` 验证集中工具与授权，正式 UI 在 M5 接入。 |
-| M4       | pi Session、模型配置、主笔上下文、同 Session 压缩与完整历史投影，删除旧 Session 分段语义                                      | 已提交 `ac831fa`；`npm run test:m4`，真实供应商/GGUF 待验收。                  |
-| M5       | Desktop 接线、事件投影、操作类型/对象/范围及三选一审批、完整项目生命周期                                                      | 已提交 `2c695cc`；`npm run test:m5` 与真实 Electron 窗口验证。                                           |
+| M2       | 数据库直接重构、删除历史升级链路、原生 pi Session 与元数据、指令存储、项目独占写入；删除独立 Conversation 层与 ModelCall 审计 | 已提交 `30b8e48`；`npm test` 验证新存储，生产对话接入等待 M4/M5。     |
+| M3       | 集中工具、单次授权对象保存 args、无参 getAuthKey()、消息模板、公共目录检查与三种决定                                          | 已提交 `eebbae4`；`npm test` 验证集中工具与授权，正式 UI 在 M5 接入。 |
+| M4       | pi Session、模型配置、主笔上下文、同 Session 压缩与完整历史投影，删除旧 Session 分段语义                                      | 已提交 `ac831fa`；`npm test`，真实供应商/GGUF 待验收。                  |
+| M5       | Desktop 接线、事件投影、操作类型/对象/范围及三选一审批、完整项目生命周期                                                      | 已提交 `2c695cc`；`npm test` 与真实 Electron 窗口验证。                                           |
 | M6       | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界                                                      | 已提交 `7de0107`；三工具与实际服务验证通过，真实模型待人工验收。                                                       |
-| M7       | 删除旧机制、model-providers 与 CLI，安装包验收                                                                                | 代码清理已完成；已增加 Windows 打包和运行包验证，人工安装/真实模型发布门仍待完成。 |
+| M7       | 删除旧机制、model-providers 与 CLI，安装包验收                                                                                | 已提交 `62c7cd0`；Windows 打包和运行包验证通过，人工安装/真实模型发布门仍待完成。 |
 
 M0～M6 已提交；M7 交付与验证见 [发行验收](./PI_RELEASE_VALIDATION.md)。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。真实模型与安装版检查不由自动化样例替代。
 
@@ -57,7 +57,7 @@ M0～M4 先通过可重复运行的开发验证入口检查 SDK、业务和数�
 
 #### M2：新项目格式与原生 Session 存储可用
 
-状态：已提交 `30b8e48`；专项入口 `npm run test:m2`。
+状态：已提交 `30b8e48`；专项入口 `npm test`。
 
 - **交付**：直接重构后的数据库与新项目格式、单份项目指令、安装默认系统指令及用户自定义覆盖选择、pi Session 创建/发现/重命名/恢复；删除旧会话/模型调用审计表、旧 Repository 和历史升级链路，同步数据库和存储文档。
 - **检查**：创建新项目和 Session，发送消息、改标题，退出重开后恢复；移动项目后再打开。检查 `.cleo/sessions` 中的 JSONL 和 SQLite，确认消息未双写。用旧项目、损坏会话及另一个项目的 Session 验证拒绝行为。
@@ -66,7 +66,7 @@ M0～M4 先通过可重复运行的开发验证入口检查 SDK、业务和数�
 
 #### M3：项目工具与授权可用
 
-状态：代码已完成；专项入口 `npm run test:m3`。
+状态：代码已完成；专项入口 `npm test`。
 
 - **交付**：集中 agent-tools；文件读取/修改和 RAG 工具；原生工具接入清单；单次授权对象、消息模板、无参 getAuthKey() 和程序内批准缓存。
 - **检查**：读取和 RAG 查询直接执行；修改文件时显示实际目标和动作。分别验证本次拒绝不改文件、本次允许只放行当前调用、总是允许后同范围跨 Session 不再询问。再验证换文件、工具、项目及程序重启后的行为。
@@ -75,7 +75,7 @@ M0～M4 先通过可重复运行的开发验证入口检查 SDK、业务和数�
 
 #### M4：主笔对话完整运行在 pi 上
 
-状态：已提交 `ac831fa`；专项入口 `npm run test:m4`，真实模型入口 `npm run validate:m4`。Desktop 已在 M5 接入，真实模型验收仍未执行。
+状态：已提交 `ac831fa`；专项入口 `npm test`，真实模型入口 `npm run validate:agent:real-model`。Desktop 已在 M5 接入，真实模型验收仍未执行。
 
 - **交付**：agent 的 pi 适配、project 的 Session 用例、模型与凭据接入、主笔指令、原生压缩及完整历史投影。
 - **检查**：使用配置中明确选择的真实模型，完成“读取资料 → RAG 查询 → 生成正文 → 授权写入”；多次压缩后继续对话，退出重开查看完整历史；再检查取消、模型不可用和凭据错误。
@@ -117,15 +117,7 @@ M0～M4 可以检查测试输出、实际文件和模块结构；M5～M7 必须�
 
 **固定制品**：npm `@earendil-works/pi-coding-agent@1.3.0`、`@earendil-works/pi-ai@1.3.0`、`typebox@1.3.27`，由根 package.json 和 lockfile 固定；不引用本地 pi checkout。Node 最低要求随 SDK 提高为 22.19，当前实际验证为 Windows x64、Node 26.2.0 和 Electron 43.1.0 内置 Node 24.18.0，未实测最低版本及其他操作系统。
 
-检查入口：
-
-```sh
-npm run test:pi                 # 六项 SDK 集成验证
-npm run validate:pi             # Node 验证，保留 JSONL、损坏样例和 report.json
-npm run validate:pi:electron    # 编译后在无窗口的真实 Electron Main 进程运行同一套验证
-```
-
-后两个命令打印本次证据目录 `.npm-cache/pi-sdk-m0/node-*` 或 `electron-*`；目录被 Git 忽略，可直接检查其中的报告和项目文件。Electron 入口在 app ready 后加载 SDK；加载失败记录到本次目录的 electron-error.log，并以非零状态退出。
+M0 的六项独立 SDK 探测已完成历史任务，现已删除；不维护第二套验证宿主和独立报告入口。当前运行 `npm test` 验证实际接入，Electron 兼容性由 `validate:desktop:interaction` 和 `validate:desktop:packaged` 检查。下面保留 M0 当时的调查结果。
 
 | 检查项     | 已验证结果                                                                                                                                                |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -141,7 +133,7 @@ npm run validate:pi:electron    # 编译后在无窗口的真实 Electron Main �
 - **M3**：tool_call 修改参数后不自动重新校验；CleoDoc 必须在最终执行边界校验实际参数，并保证授权对象对应最终目标。
 - **M2**：原生恢复静默跳过坏行，打开缺换行的半行文件还会追加换行。必须在调用原生 open 前验证 JSONL、保留损坏文件并报告错误，不能把 SDK 的容错当成完整恢复策略。
 
-实现位置：[宿主装配](../packages/agent/src/pi-validation/host.ts)、[工具探测](../packages/agent/src/pi-validation/tool-checks.ts)、[资源与会话探测](../packages/agent/src/pi-validation/session-checks.ts)、[集成测试](../packages/agent/src/pi-validation/pi-sdk-validation.test.ts)、[Electron 入口](../scripts/pi-validation-electron-main.mjs)。这些是 M0 验证代码，未从 agent 公共入口导出，不构成未来宿主或授权实现。
+当前检查位置：[生产 Session](../packages/agent/src/pi-sessions.test.ts)、[存储与指令](../packages/agent/src/session-files.test.ts)、[工具授权](../packages/agent-tools/src/authorization.test.ts)、[文件边界](../packages/agent-tools/src/file-tools.test.ts)。仍被工具与指令测试使用的原生 Session 装配移至 [测试夹具](../test/pi-session-fixture.ts)，不进入生产模块。
 
 本阶段未验证真实供应商兼容、生产 UI、安装包、磁盘满和断电恢复；分别按 M2、M4、M5、M7 的范围落实，不以 fake 模型结果代替。
 
@@ -178,7 +170,7 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 - ProjectService 通过注入取得跨进程独占锁，关闭所有任务/宿主/数据库后最后释放；旧项目不改写，缺库先核验事实再建库，坏库只在显式恢复时保留原件后重建。
 - 指令为安装 system.md、用户自选完整替代文件、单份项目 INSTRUCTIONS.md；不建历史与数据库副本。原生 SessionManager 负责持久化，校验、隔离、移动恢复与文件同步已接入；M4 调整为 PiSessions 直接使用，删除中间存储管理层。
 - 为删除 SQL 依赖，旧 Loop/压缩/Tool Runtime 及对应旧语义测试在本阶段一并移除；M3 建设 pi 工具，M4 组装生产运行，M5 接回 Desktop。M2 时旧聊天入口返回 FEATURE_UNAVAILABLE；M5 已恢复 Desktop 原生聊天。CLI 聊天停用，不新增 CLI 能力；M5 已替换设置页的 model-providers 依赖，剩余旧 CLI 在 M7 清理。
-- 验证：`npm run test:m2` 覆盖 20 个专项用例；全量 49 个文件、202 个测试通过。format:check、lint、typecheck、Core 构建、Desktop 构建与现有 Electron/pi 六项验证均通过。AGENTS.md 未改动。
+- 验证：`npm test` 覆盖 20 个专项用例；全量 49 个文件、202 个测试通过。format:check、lint、typecheck、Core 构建、Desktop 构建与现有 Electron/pi 六项验证均通过。AGENTS.md 未改动。
 - 检查入口与边界见数据库设计末节。专项测试使用真实 SDK 与 SQLite、fake 模型，不代替真实供应商、安装版或断电验收。
 
 ### M3 实施记录
@@ -209,7 +201,7 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 - 每 Session 保存草稿和运行视图；允许 A/B 并行、分别停止；设置导航保留工作区。原生 firstMessage 用于未命名预览，完整历史包含工具证据和压缩条目，重开仍可查看。
 - 现有布局增加改名、压缩、停止、进度与完整授权消息；文件工具结束后重新读取打开的正文。模型设置改为明确目录选择，安全凭据只供匹配 Provider。
 - 修复审批取消时原生凭据准备的错误覆盖取消结果；同文件写队列按提交顺序登记目标，不降低版本与路径检查，不阻塞其他文件。
-- 验证入口为 `npm run test:m5` 与 `npm run validate:m5:electron`。后者通过真实隐藏 Electron 窗口点击完整链路并输出截图/报告；自动推理均为 fake。真实供应商/GGUF 与安装版仍待人工验收，Web 工具留在 M6。
+- 验证入口为 `npm test` 与 `npm run validate:desktop:interaction`。后者通过真实隐藏 Electron 窗口点击完整链路并输出截图/报告；自动推理均为 fake。真实供应商/GGUF 与安装版仍待人工验收，Web 工具留在 M6。
 - 验证结果：全量 57 个文件、272 个测试通过；format:check、lint、typecheck、Core/Desktop 构建通过；真实隐藏 Electron 窗口的 10 项检查通过，报告和截图保存在 `.npm-cache/desktop-m5/`。
 - 具体结构和边界见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。AGENTS.md 未改动。
 
@@ -217,7 +209,7 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 
 - 固定上游插件版本；agent.openProjectAgent 统一加载插件和装配工具，Desktop 不直接调用 Web 初始化函数。原生 ExtensionFactory 显式注入各 AgentSession；继续关闭环境自动发现，仅注册三个低风险工具，不增加 Web Service 或另一个缓存/会话模型。
 - 搜索与公开页面无需审批。工具参数收窄为当前能力；私网、跳转、URL 凭据、文件协议、跨 Session 结果 ID 及响应大小有验证。插件事件负责缓存持有/恢复，项目关闭及闲置回收先执行原生关闭事件。
-- `npm run test:m6` 使用真实 SDK/插件/本地存储与 fake 推理和 HTTP。`npm run validate:m6` 检查真实 Exa 搜索、RFC 正文和缓存后续片段。`npm run validate:m6:electron` 检查真实桌面 UI、Preload、IPC、三工具展示、零审批及 JSONL 重开；推理和 HTTP 为固定样例。
+- `npm test` 使用真实 SDK/插件/本地存储与 fake 推理和 HTTP。`npm run validate:web:live` 检查真实 Exa 搜索、RFC 正文和缓存后续片段。`npm run validate:desktop:interaction` 检查真实桌面 UI、Preload、IPC、三工具展示、零审批及 JSONL 重开；推理和 HTTP 为固定样例。
 - 本阶段不启用账户、认证浏览、图片/PDF/视频、浏览器自动化、远端写入、资料自动导入或供应商切换。真实模型自主选择 Web 工具与安装版继续由用户检查，M7 未完成。
 
 ### M7 实施记录（最终人工发布门待完成）

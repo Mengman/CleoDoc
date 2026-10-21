@@ -323,13 +323,13 @@ M2 不增加指令历史备份/恢复、新文档格式、知识图、跨 Sessio
 - SessionHeader、custom、session_info、listAll、open 的 cwdOverride：[session-manager.d.ts](../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.d.ts)。
 - 首次真实消息落盘、列表 cwd 过滤、宽松加载及尾部补换行：[session-manager.js](../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js)。
 - Usage、AssistantMessage、stopReason：[pi-ai types.d.ts](../node_modules/@earendil-works/pi-ai/dist/types.d.ts)。
-- 现有可重复 SDK 验证：[M0 Session 检查](../packages/agent/src/pi-validation/session-checks.ts)。
+- 可重复的生产存储验证：[Session 文件测试](../packages/agent/src/session-files.test.ts)，覆盖损坏文件保留、隔离、压缩与重开。
 
 这些源码用于解释边界，不授权生产代码导入 SDK 私有文件。跨平台锁、断电/磁盘满和新数据库恢复行为仍须在实现阶段验证。
 
 ## M2 检查入口
 
-运行 `npm run test:m2`。专项测试使用真实 node:sqlite 和 pi 1.3.0 SDK，远程请求全部由 fake Provider 代替。
+运行 `npm test`。专项测试使用真实 node:sqlite 和 pi 1.3.0 SDK，远程请求全部由 fake Provider 代替。
 
 - `packages/database/src/project-storage.test.ts`：新表集合、项目归属、拒绝旧库/异构库且原目录零写入、一致性备份、跨进程占用与进程死亡释放。
 - `packages/project/src/project-storage.test.ts`：新项目生命周期、单份项目指令及过期覆盖拒绝、索引失败保留事实、显式恢复保留坏库、无效事实阻止建库。

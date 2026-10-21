@@ -31,7 +31,7 @@ async function connectInspector(url) {
   async function command(method, params = {}) {
     // Match a bounded inspector request with its response, allowing concurrent UI operations.
     const id = ++nextId;
-    if (process.env.CLEODOC_M7_TRACE === "1") console.log(`M7 inspector: ${method}`);
+    if (process.env.CLEODOC_PACKAGED_TRACE === "1") console.log(`Packaged inspector: ${method}`);
     socket.send(JSON.stringify({ id, method, params }));
     const deadline = Date.now() + 180000;
     while (!responses.has(id)) {
@@ -139,7 +139,7 @@ export async function startPackagedDesktop(executable, directory, endpoint) {
       const modules = process.getBuiltinModule('module');
       const require = modules.createRequire(${JSON.stringify(executable)});
       const electron = require('electron');
-      globalThis.m7 = { electron, dialogs: [], errors: [] };
+      globalThis.packagedValidation = { electron, dialogs: [], errors: [] };
       // Keep real Workers running instead of inheriting the validation bootstrap pause.
       process.execArgv = process.execArgv.filter(value => !value.startsWith('--inspect'));
       const workers = require('node:worker_threads');
@@ -152,15 +152,15 @@ export async function startPackagedDesktop(executable, directory, endpoint) {
       modules.syncBuiltinESMExports();
       electron.BrowserWindow.prototype.show = function () {};
       electron.dialog.showOpenDialog = async () => {
-        const selected = m7.dialogs.shift();
+        const selected = packagedValidation.dialogs.shift();
         if (!selected) throw new Error('Unexpected native file dialog');
         return { canceled: false, filePaths: [selected] };
       };
       electron.app.on('web-contents-created', (_event, contents) => {
         contents.setBackgroundThrottling(false);
-        contents.on('render-process-gone', (_e, details) => m7.errors.push(details.reason));
+        contents.on('render-process-gone', (_e, details) => packagedValidation.errors.push(details.reason));
         contents.on('console-message', (details) => {
-          if (details.level === 'error') m7.errors.push(details.message);
+          if (details.level === 'error') packagedValidation.errors.push(details.message);
         });
       });
       const nativeFetch = globalThis.fetch;
@@ -188,12 +188,12 @@ export async function startPackagedDesktop(executable, directory, endpoint) {
       main,
       renderer: (expression) =>
         main.evaluate(
-          `m7.electron.BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(${JSON.stringify(expression)})`,
+          `packagedValidation.electron.BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(${JSON.stringify(expression)})`,
         ),
       async stop() {
         // Release the isolated project through the normal application quit path before forcing exit.
         try {
-          await main.evaluate("setTimeout(() => m7.electron.app.quit(), 50); true");
+          await main.evaluate("setTimeout(() => packagedValidation.electron.app.quit(), 50); true");
           main.close();
           const deadline = Date.now() + 10000;
           while (child.exitCode === null && Date.now() < deadline) await delay(50);

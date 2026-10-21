@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 
 import { ApplicationApprovals, createProjectTools } from "../packages/agent-tools/src/index.js";
-import { createValidationHost } from "../packages/agent/src/pi-validation/host.js";
+import { createPiSessionFixture } from "./pi-session-fixture.js";
 import { checkpointSession } from "../packages/agent/src/session-files.js";
 import { AppError, type ToolApprovalHandler } from "../packages/contracts/src/index.js";
 import type { ProjectDatabase } from "../packages/database/src/index.js";
@@ -75,12 +75,11 @@ export async function createToolFixture(
         ...createProjectTools(runtime, options.approvals ?? approvals),
         ...(options.tools ?? []),
       ];
-      const host = await createValidationHost({
+      const host = await createPiSessionFixture({
         root,
         cwd: runtime.project.root,
         manager,
         tools,
-        builtinTools: [],
         extensions: options.extensions,
       });
       hosts.push(host.session);
@@ -119,7 +118,7 @@ export interface ToolFixture {
   close(): Promise<void>;
 }
 
-export type ToolHost = Awaited<ReturnType<typeof createValidationHost>>;
+export type ToolHost = Awaited<ReturnType<typeof createPiSessionFixture>>;
 
 export async function callTools(
   fixture: ToolFixture,

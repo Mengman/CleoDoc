@@ -20,7 +20,7 @@ M4 已提交 ac831fa；M5 已将 Desktop 接入并提交。自动测试使用真
 | [session-history](../packages/agent/src/session-history.ts) | 投影当前分支完整记录，包括压缩前消息、工具结果、思考和压缩边界。 |
 | [DocumentService](../packages/project/src/document-service.ts) | UI 与工具共用的正文保存入口，按文件排队并检查版本。 |
 
-Desktop 调用 agent.openProjectAgent 获得 PiSessions，再将其注入 ChatService，交给 ProjectRuntime 管理项目关闭。插件初始化与工具列表的装配都位于 agent，Desktop 仅提供配置和平台回调。可运行装配见 [测试夹具](../test/pi-chat-fixture.ts) 和 [真实模型验证入口](../scripts/validate-pi-m4.ts)。
+Desktop 调用 agent.openProjectAgent 获得 PiSessions，再将其注入 ChatService，交给 ProjectRuntime 管理项目关闭。插件初始化与工具列表的装配都位于 agent，Desktop 仅提供配置和平台回调。可运行装配见 [测试夹具](../test/pi-chat-fixture.ts) 和 [真实模型验证入口](../scripts/validate-agent-real-model.ts)。
 
 ```mermaid
 classDiagram
@@ -152,7 +152,7 @@ SessionRunState 记录当前操作的输入、取消、完成信号、超时、�
 ## 验证
 
 ```sh
-npm run test:m4
+npm test -- packages/agent/src
 ```
 
 专项覆盖资料检索与授权写入、同 Session 互斥与不同 Session 并发、取消隔离、闲置回收与恢复、运行中配置快照、模型/地址/Key 更新、原生压缩与取消、完整分支历史、文件写入和工具轮数。默认 OpenAI-compatible 协议、认证错误脱敏和超时通过本地 HTTP 服务验证。
@@ -160,9 +160,9 @@ npm run test:m4
 真实模型入口：
 
 ```sh
-npm run validate:m4
+npm run validate:agent:real-model
 ```
 
-运行前检查 scripts/validate-pi-m4.ts，并在当前进程设置 CLEODOC_API_KEY 与 CLEODOC_M4_ALLOW_WRITE=1。还需要配置中指定的本地 GGUF 文件。脚本只创建 .npm-cache/pi-sdk-m4/real-* 下的合成样例项目；批准仅供该样例内的文件修改，不操作现有作品。
+运行前检查 scripts/validate-agent-real-model.ts，并在当前进程设置 CLEODOC_API_KEY 与 CLEODOC_REAL_MODEL_ALLOW_WRITE=1。还需要配置中指定的本地 GGUF 文件。脚本只创建 .npm-cache/agent-real-model/real-* 下的合成样例项目；批准仅供该样例内的文件修改，不操作现有作品。
 
 该入口会调用配置中明确选择的远程模型并消耗其额度，验证 RAG、授权写入、两次压缩、重开与继续对话，保留 JSONL、正文和 report.json。验证专用压缩预算为 reserveTokens=512、keepRecentTokens=128，自动压缩关闭；不修改用户配置。缺凭据或未明确批准样例写入时，在创建样例和发起请求之前失败。

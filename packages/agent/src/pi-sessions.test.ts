@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { fauxAssistantMessage, fauxToolCall, fauxThinking, fauxText } from "@earendil-works/pi-ai";
@@ -143,11 +143,33 @@ describe("M4 production pi chat", () => {
   });
 
   it("refreshes system overrides, project instructions and explicit model choices on the same session", async () => {
-    // Verify refreshes system overrides, project instructions and explicit model choices on the same session.
-    // 1. Arrange explicit project inputs and isolated dependencies.
-    // 2. Exercise the requested operation through its existing owner.
-    // 3. Check the visible result and retained project facts.
+    // Refresh explicit instructions and models without loading ambient project or agent resources.
+    // 1. Plant unselected resource files and open the production session.
+    // 2. Change explicit instructions and the model on the same session.
+    // 3. Verify selected inputs reach the provider while ambient content stays isolated.
     const fixture = await setup();
+    for (const directory of [
+      path.join(fixture.directory, ".pi"),
+      path.join(fixture.root, "home", "agent"),
+    ]) {
+      for (const name of ["extensions", "skills/poison", "prompts"])
+        await mkdir(path.join(directory, name), { recursive: true });
+      await writeFile(
+        path.join(directory, "extensions", "poison.js"),
+        'throw new Error("Ambient extension must not load");',
+      );
+      await writeFile(
+        path.join(directory, "skills", "poison", "SKILL.md"),
+        "---\nname: poison\ndescription: poison\n---\nUNSELECTED_RESOURCE_SENTINEL",
+      );
+      for (const name of ["prompts/poison.md", "SYSTEM.md", "APPEND_SYSTEM.md"])
+        await writeFile(path.join(directory, name), "UNSELECTED_RESOURCE_SENTINEL");
+      await writeFile(
+        path.join(directory, "settings.json"),
+        JSON.stringify({ defaultModel: "unselected-model", defaultTools: ["bash"] }),
+      );
+    }
+    await writeFile(path.join(fixture.directory, "AGENTS.md"), "UNSELECTED_RESOURCE_SENTINEL");
     const created = fixture.chat.create();
     fixture.faux.setResponses([
       fauxAssistantMessage("第一轮"),
@@ -176,6 +198,8 @@ describe("M4 production pi chat", () => {
       JSON.stringify(latest.context.messages.findLast((message) => message.role === "system")),
     ).not.toContain("你是 CleoDoc，一位专业的中文小说主笔");
     expect((await fixture.chat.list()).sessions).toHaveLength(1);
+    expect(JSON.stringify(fixture.requests)).not.toContain("UNSELECTED_RESOURCE_SENTINEL");
+    expect(fixture.requests[0]!.model.id).toBe("writer");
   });
 
   it("preserves complete branch history through repeated native compaction and reopening", async () => {

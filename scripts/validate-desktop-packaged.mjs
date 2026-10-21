@@ -71,7 +71,7 @@ async function createModelEndpoint() {
 
 async function api(method, args) {
   // Use the real context bridge and IPC, checking the application's public result contract.
-  console.log(`M7: ${method}`);
+  console.log(`Packaged desktop: ${method}`);
   const result = await client.renderer(
     `window.cleodoc[${JSON.stringify(method)}](${args === undefined ? "" : JSON.stringify(args)})`,
   );
@@ -84,7 +84,11 @@ async function ready() {
   // Wait for the packaged main entry to create and load its real application window.
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
-    if (await client.main.evaluate("m7.electron.BrowserWindow.getAllWindows().length > 0")) {
+    if (
+      await client.main.evaluate(
+        "packagedValidation.electron.BrowserWindow.getAllWindows().length > 0",
+      )
+    ) {
       await waitForRenderer(client, "window.cleodoc && document.readyState === 'complete'");
       return;
     }
@@ -99,7 +103,7 @@ async function capture(name) {
     "document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))",
   );
   const base64 = await client.main.evaluate(
-    "m7.electron.BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }).then(image => image.toPNG().toString('base64'))",
+    "packagedValidation.electron.BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }).then(image => image.toPNG().toString('base64'))",
   );
   await writeFile(path.join(output, name), Buffer.from(base64, "base64"));
 }
@@ -154,10 +158,9 @@ async function run() {
   // 1. Start the packaged executable with real resources, native libraries and CPU GGUF models.
   // 2. Create a project, import and query material, approve a file write and exercise Web tools.
   // 3. Compact and restart the application, then verify persistent history and write ownership.
-  if (process.platform !== "win32")
-    throw new Error("M7 Windows package validation requires Windows");
+  if (process.platform !== "win32") throw new Error("Windows package validation requires Windows");
   const executable = path.resolve(process.argv[2] ?? "release/desktop/win-unpacked/CleoDoc.exe");
-  const parent = path.resolve(".npm-cache", "desktop-m7");
+  const parent = path.resolve(".npm-cache", "desktop-packaged");
   await mkdir(parent, { recursive: true });
   output = await mkdtemp(path.join(parent, "packaged-"));
   await mkdir(path.join(output, "home"));
@@ -172,19 +175,24 @@ async function run() {
   try {
     client = await startPackagedDesktop(executable, output, endpoint.url);
     await ready();
-    assert.equal(await client.main.evaluate("m7.electron.app.isPackaged"), true);
-    assert.match(await client.main.evaluate("m7.electron.app.getAppPath()"), /app\.asar$/u);
+    assert.equal(await client.main.evaluate("packagedValidation.electron.app.isPackaged"), true);
+    assert.match(
+      await client.main.evaluate("packagedValidation.electron.app.getAppPath()"),
+      /app\.asar$/u,
+    );
     checks.push("production executable and ASAR entry", "packaged renderer and preload");
     await api("saveLlmApiSettings", {
       baseUrl: endpoint.url,
       modelName: "deepseek-v4-flash",
-      apiKey: "m7-public-fixture-key",
+      apiKey: "packaged-public-fixture-key",
     });
-    await client.main.evaluate(`m7.dialogs.push(${JSON.stringify(path.join(output, "project"))})`);
+    await client.main.evaluate(
+      `packagedValidation.dialogs.push(${JSON.stringify(path.join(output, "project"))})`,
+    );
     await api("chooseAndCreateProject");
     projectId = (await api("getProjectState")).project.id;
     checks.push("project SQLite creation and secure fixture credential");
-    await client.main.evaluate(`m7.dialogs.push(${JSON.stringify(material)})`);
+    await client.main.evaluate(`packagedValidation.dialogs.push(${JSON.stringify(material)})`);
     await api("chooseAndImportMaterial");
     const imports = await api("getMaterialImportHistory");
     await writeFile(path.join(output, "imports.json"), JSON.stringify(imports, null, 2));
@@ -238,9 +246,11 @@ async function run() {
     assert.ok(before.some((entry) => entry.type === "compaction"));
     checks.push("native session compaction");
     await capture("desktop.png");
-    assert.deepEqual(await client.main.evaluate("m7.errors"), []);
+    assert.deepEqual(await client.main.evaluate("packagedValidation.errors"), []);
     await api("closeProject");
-    await client.main.evaluate(`m7.dialogs.push(${JSON.stringify(path.join(output, "project"))})`);
+    await client.main.evaluate(
+      `packagedValidation.dialogs.push(${JSON.stringify(path.join(output, "project"))})`,
+    );
     await api("chooseAndOpenProject");
     responses.push("退出前已确认。");
     await api("sendChatMessage", {
@@ -284,7 +294,7 @@ async function run() {
     } finally {
       endpoint.server.closeAllConnections();
       await new Promise((resolve) => endpoint.server.close(resolve));
-      console.log(`M7 packaged evidence: ${output}`);
+      console.log(`Packaged desktop evidence: ${output}`);
     }
   }
 }

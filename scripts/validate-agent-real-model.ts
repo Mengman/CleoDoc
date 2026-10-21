@@ -26,15 +26,15 @@ async function validate(): Promise<void> {
       "PROVIDER_AUTH_ERROR",
       "真实模型验证需要为当前进程设置 CLEODOC_API_KEY，不会读取或打印密钥文件。",
     );
-  if (process.env.CLEODOC_M4_ALLOW_WRITE !== "1")
+  if (process.env.CLEODOC_REAL_MODEL_ALLOW_WRITE !== "1")
     throw new AppError(
       "TOOL_AUTHORIZATION_DENIED",
-      "请先检查本验证脚本，再设置 CLEODOC_M4_ALLOW_WRITE=1，批准工具修改独立验收样例项目。",
+      "请先检查本验证脚本，再设置 CLEODOC_REAL_MODEL_ALLOW_WRITE=1，批准工具修改独立验收样例项目。",
     );
   const config = structuredClone((await initializeSoftwareConfig()).config);
   const configuration = new SoftwareConfigService();
   config.agent.compaction = { enabled: false, reserveTokens: 512, keepRecentTokens: 128 };
-  const output = path.resolve(".npm-cache", "pi-sdk-m4", `real-${Date.now()}`);
+  const output = path.resolve(".npm-cache", "agent-real-model", `real-${Date.now()}`);
   const directory = path.join(output, "project");
   await mkdir(output, { recursive: true });
   const materials = createDesktopMaterialServiceOptions(config, path.resolve("resources"));
@@ -81,7 +81,7 @@ async function validate(): Promise<void> {
     await runtime.materials.embedIndex();
     const chat = runtime.services!.chat;
     const session = chat.create();
-    await chat.rename(session.id, "M4 真实模型验收");
+    await chat.rename(session.id, "真实模型验收");
     await chat.send({
       sessionId: session.id,
       text: "仅使用当前项目的灯塔验收资料。先调用 search_materials 查询灯塔守卫，再根据查询结果创作约300字正文，用 write 创建 chapter.md，expectedContentHash 为 null。最后简短报告。",
@@ -141,7 +141,7 @@ async function validate(): Promise<void> {
         2,
       ),
     );
-    console.log(`M4 验证通过，证据目录：${path.relative(process.cwd(), output)}`);
+    console.log(`真实模型验证通过，证据目录：${path.relative(process.cwd(), output)}`);
   } finally {
     await service.close();
   }
@@ -152,7 +152,7 @@ await validate().catch((error: unknown) => {
   console.error(
     error instanceof AppError
       ? `${error.code}: ${error.message}`
-      : "M4 验证未通过；请检查样例文件和配置。详情未输出，以保护凭据和用户内容。",
+      : "真实模型验证未通过；请检查样例文件和配置。详情未输出，以保护凭据和用户内容。",
   );
   process.exitCode = 1;
 });

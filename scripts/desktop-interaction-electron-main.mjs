@@ -10,7 +10,6 @@ import { setTimeout } from "node:timers/promises";
 import { app, BrowserWindow } from "electron";
 
 const output = process.argv[2];
-const webMode = process.argv[3] === "--web";
 if (!output) throw new Error("Missing validation output directory");
 mkdirSync(path.join(output, "user-data"), { recursive: true });
 app.setPath("userData", path.join(output, "user-data"));
@@ -34,7 +33,7 @@ app.whenReady().then(async () => {
       registerDesktopIpc,
     } = await import(pathToFileURL(path.join(output, "adapters.mjs")).href);
     fixture = await createDesktopChatFixture({
-      webEnabled: webMode,
+      webEnabled: true,
       agentDir: path.join(output, "pi"),
     });
     await initializeSoftwareConfig({
@@ -57,8 +56,8 @@ app.whenReady().then(async () => {
       },
     });
     const rendererErrors = [];
-    window.webContents.on("console-message", (_event, _level, message) => {
-      if (message.includes("Error") || message.includes("Uncaught")) rendererErrors.push(message);
+    window.webContents.on("console-message", (_event, details) => {
+      if (details.level === "error") rendererErrors.push(details.message);
     });
     registerDesktopIpc(
       fixture.runtime,
@@ -123,18 +122,18 @@ app.whenReady().then(async () => {
     );
     await clickLabel("重命名对话");
     await window.webContents.executeJavaScript(
-      `(() => { const input = document.querySelector('[aria-label="对话标题"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input, 'M5 验收对话'); input.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      `(() => { const input = document.querySelector('[aria-label="对话标题"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input, '桌面验收对话'); input.dispatchEvent(new Event('input', { bubbles: true })); })()`,
     );
     await clickText("保存");
     await until(
-      `document.querySelector('[role="log"]') && document.querySelector('aside h2')?.textContent.includes('M5 验收对话')`,
+      `document.querySelector('[role="log"]') && document.querySelector('aside h2')?.textContent.includes('桌面验收对话')`,
     );
     await clickText("设置");
     await until(`!!document.querySelector('[aria-label="模型"]')`);
     await clickText("作品");
-    await until(`document.querySelector('aside h2')?.textContent.includes('M5 验收对话')`);
+    await until(`document.querySelector('aside h2')?.textContent.includes('桌面验收对话')`);
     const session = (await fixture.desktop.listSessions(fixture.projectId)).sessions.find(
-      (item) => item.title === "M5 验收对话",
+      (item) => item.title === "桌面验收对话",
     );
     let started = () => undefined;
     const ready = new Promise((resolve) => {
@@ -168,7 +167,7 @@ app.whenReady().then(async () => {
     await until(
       `!document.querySelector('[aria-label="停止当前任务"]') && document.querySelector('[role="log"]')?.textContent.includes('A 长任务。')`,
     );
-    if (webMode) await verifyWebTools(fauxAssistantMessage, fauxToolCall, session.id);
+    await verifyWebTools(fauxAssistantMessage, fauxToolCall, session.id);
     await capture("desktop.png");
     const history = await fixture.desktop.history(fixture.projectId, session.id);
     await fixture.runtime.close();
@@ -180,7 +179,7 @@ app.whenReady().then(async () => {
     );
     assert.equal(
       (await fixture.desktop.listSessions(fixture.projectId)).sessions[0].title,
-      "M5 验收对话",
+      "桌面验收对话",
     );
     assert.deepEqual(rendererErrors, []);
     await writeFile(
@@ -199,13 +198,9 @@ app.whenReady().then(async () => {
             "project reopen",
             "parallel sessions in UI",
             "independent stop control",
-            ...(webMode
-              ? [
-                  "public web search in UI",
-                  "native HTML extraction in UI",
-                  "stored web continuation in UI",
-                ]
-              : []),
+            "public web search in UI",
+            "native HTML extraction in UI",
+            "stored web continuation in UI",
           ],
           historyEntries: history.length,
         },
