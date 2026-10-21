@@ -6,7 +6,7 @@ M5 保留现有工作区布局，将聊天接到已实现的项目用例。Sessi
 
 | 位置 | 职责 |
 | --- | --- |
-| `main/index.ts`、`desktop-chat-runtime.ts` | 注入配置、系统指令、安全凭据和集中工具，装配 `PiSessions → ChatService`。 |
+| `main/index.ts`、`desktop-chat-runtime.ts` | 提供配置、系统指令和安全凭据回调；调用 `agent.openProjectAgent` 后装配 `ChatService`，不直接初始化插件或拼装工具。 |
 | `desktop-project-runtime.ts` | 把 ChatService 纳入 ProjectService 的打开和关闭流程；只接受当前项目 ID。 |
 | `desktop-chat-service.ts` | 将桌面命令委托给 ChatService；绑定命令事件、等待用户决定，持有应用级 ApplicationApprovals。 |
 | `desktop-chat-ipc.ts`、`shared/desktop-chat-api.ts`、`preload/index.ts` | 固定命令与事件 Schema、可信窗口校验和安全错误返回。 |

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@cleodoc/agent-tools": "0.1.0",
     "@cleodoc/config": "0.1.0",
     "@cleodoc/contracts": "0.1.0",
     "@cleodoc/filesystem": "0.1.0",

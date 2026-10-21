@@ -4,6 +4,7 @@ import {
   type AgentSession,
   type AgentSessionEvent,
   type ToolDefinition,
+  type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import type { SoftwareConfig } from "../../config/src/index.js";
 import {
@@ -29,6 +30,10 @@ export interface PiSessionsOptions {
   readonly signal: AbortSignal;
   readonly agentDir: string;
   readonly tools: readonly ToolDefinition[];
+  readonly extensions?: {
+    readonly factories: readonly ExtensionFactory[];
+    readonly toolNames: readonly string[];
+  };
   readonly getConfig: () => SoftwareConfig;
   readonly readApiKey: PiModelOptions["readApiKey"];
   readonly streamSimple?: PiModelOptions["streamSimple"];
@@ -59,6 +64,7 @@ export class PiSessions implements AgentSessions {
   private readonly sessions = new Map<string, CachedSession>();
   private closed = false;
   private closing: Promise<void> | undefined;
+  private idleCleanup: Promise<void> = Promise.resolve();
   private idleTimer: ReturnType<typeof setInterval> | undefined;
   private unbindCancellation = (): void => undefined;
 
@@ -220,9 +226,11 @@ export class PiSessions implements AgentSessions {
   private async finishClose(): Promise<void> {
     // Wait for all accepted operations and release every record even after a save failure.
     const results = await Promise.allSettled(
-      [...this.sessions.values()].map((cached) => cached.runState?.completion),
+      [...this.sessions.values()]
+        .map((cached) => cached.runState?.completion)
+        .concat(this.idleCleanup),
     );
-    for (const cached of this.sessions.values()) cached.agent?.dispose();
+    await Promise.all([...this.sessions.values()].map((cached) => this.releaseAgent(cached.agent)));
     this.sessions.clear();
     const failure = results.find(
       (result) =>
@@ -234,7 +242,10 @@ export class PiSessions implements AgentSessions {
   }
 
   private reclaimIdle(timeoutMs: number): void {
-    // Evict only inactive native objects; saved JSONL stays intact and empty records disappear.
+    // Evict inactive native objects while preserving saved history and cleanup completion.
+    // 1. Select records with no current operation and an idle native agent.
+    // 2. Remove their runtime records while retaining every saved JSONL file.
+    // 3. Retain cleanup completion so project close waits for extension teardown.
     const cutoff = Date.now() - timeoutMs;
     for (const [id, cached] of this.sessions) {
       if (
@@ -243,8 +254,10 @@ export class PiSessions implements AgentSessions {
         cached.agent?.isIdle === false
       )
         continue;
-      cached.agent?.dispose();
       this.sessions.delete(id);
+      this.idleCleanup = Promise.all([this.idleCleanup, this.releaseAgent(cached.agent)]).then(
+        () => undefined,
+      );
     }
   }
 
@@ -343,8 +356,18 @@ export class PiSessions implements AgentSessions {
     try {
       await cached.agent?.abort();
     } finally {
-      cached.agent?.dispose();
+      await this.releaseAgent(cached.agent);
       if (this.sessions.get(id) === cached) this.sessions.delete(id);
+    }
+  }
+
+  private async releaseAgent(agent: AgentSession | undefined): Promise<void> {
+    // Run native extension cleanup before invalidating its context and releasing the session.
+    if (agent === undefined) return;
+    try {
+      await agent.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+    } finally {
+      agent.dispose();
     }
   }
 
@@ -356,13 +379,14 @@ export class PiSessions implements AgentSessions {
     // Lazily construct one agent and bind its persistent callbacks to this record.
     if (cached.agent !== undefined) return cached.agent;
     const agent = await createConfiguredAgentSession({
+      extensions: this.options.extensions,
       ...this.options,
       manager: cached.manager,
       config,
       getInstructions: () => cached.runState!.input!.instructions,
     });
     if (this.closed) {
-      agent.dispose();
+      await this.releaseAgent(agent);
       this.assertOpen();
     }
     cached.agent = agent;

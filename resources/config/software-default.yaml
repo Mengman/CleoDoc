@@ -34,6 +34,11 @@ agent:
     reserveTokens: 16384
     keepRecentTokens: 20000
 
+web:
+  enabled: true
+  fetchTimeoutMs: 30000
+  maxInlineChars: 12000
+
 rag:
   retrieval:
     candidateLimit: 20

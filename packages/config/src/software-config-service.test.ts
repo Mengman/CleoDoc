@@ -60,6 +60,11 @@ describe("SoftwareConfigService", () => {
     expect(result.config.rag.languageDetection.minBlockUnits).toBe(50);
     expect(result.config.rag.embedding.worker.chunkBatchSize).toBe(16);
     expect(result.config.gpuAcceleration).toBe(true);
+    expect(result.config.web).toEqual({
+      enabled: true,
+      fetchTimeoutMs: 30000,
+      maxInlineChars: 12000,
+    });
     expect(result.config.rag.embedding.models.zh).toMatchObject({
       modelId: "bge-small-zh-v1.5-q8_0",
       maxInputTokens: 512,
@@ -84,6 +89,10 @@ agent:
   maxToolRounds: invalid
   compaction:
     enabled: false
+web:
+  enabled: false
+  fetchTimeoutMs: 2000
+  maxInlineChars: 100001
 rag:
   languageDetection:
     minBlockUnits: 80
@@ -107,6 +116,11 @@ unknownSetting: true
     expect(result.config.rag.languageDetection.minBlockUnits).toBe(80);
     expect(result.config.rag.embedding.worker.chunkBatchSize).toBe(8);
     expect(result.config.gpuAcceleration).toBe(false);
+    expect(result.config.web).toEqual({
+      enabled: false,
+      fetchTimeoutMs: 2000,
+      maxInlineChars: 12000,
+    });
     expect(result.config.rag.embedding.models.zh.maxInputTokens).toBe(512);
     expect(result.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining([
@@ -114,6 +128,7 @@ unknownSetting: true
         "llm.selectedProvider",
         "rag.embedding.models",
         "unknownSetting",
+        "web.maxInlineChars",
       ]),
     );
   });
@@ -154,12 +169,15 @@ unknownSetting: true
   });
 
   it("persists the desktop OpenAI-compatible selection without removing other overrides", async () => {
-    // Verify the desktop connection writer changes only its authorized configuration fields.
+    // Verify the desktop connection writer preserves unrelated software configuration.
+    // 1. Persist GPU and Web preferences alongside the initial configuration.
+    // 2. Update only the selected OpenAI-compatible connection through its real service.
+    // 3. Confirm the new connection and all unrelated settings survive reloading.
     const home = await createHome();
     const service = createService(home);
     await writeFile(
       path.join(home, "config.yaml"),
-      "schemaVersion: 1\ngpuAcceleration: false\n",
+      "schemaVersion: 1\ngpuAcceleration: false\nweb:\n  enabled: false\n  fetchTimeoutMs: 2000\n  maxInlineChars: 12000\n",
       "utf8",
     );
 
@@ -167,6 +185,11 @@ unknownSetting: true
     const result = await service.load();
 
     expect(result.config.gpuAcceleration).toBe(false);
+    expect(result.config.web).toEqual({
+      enabled: false,
+      fetchTimeoutMs: 2000,
+      maxInlineChars: 12000,
+    });
     expect(result.config.llm.selectedProvider).toBe("openai-compatible");
     expect(result.config.llm.selectedModel).toBe("deepseek-v4-flash");
     expect(result.config.llm.providers["openai-compatible"]?.baseUrl).toBe(

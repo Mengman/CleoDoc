@@ -15,12 +15,15 @@
 | list_materials        | CleoDoc 原生定义 → MaterialService.listMaterials                                    | 不需要 | 当前项目资料标题、语言、索引状态与分页                                      |
 | search_materials      | CleoDoc 原生定义 → MaterialService.searchMaterials                                  | 不需要 | 当前项目 Local RAG，可按资料标题限定来源                                    |
 | read_material_context | CleoDoc 原生定义 → MaterialService.readMaterialContext                              | 不需要 | 已检索片段及每侧最多三个相邻片段                                            |
+| web_search | pi-web-access 原生扩展 → Exa 公共 MCP | 不需要 | 本次查询的公开搜索结果与来源 |
+| fetch_content | pi-web-access 原生扩展 → HTTP/正文提取 | 不需要 | 明确指定的公开 HTTP/HTTPS 网页 |
+| get_search_content | pi-web-access 原生扩展 → 缓存分页 | 不需要 | 当前 Session 分支拥有的原生结果引用 |
 
 read/write/edit 保留 pi 原生名称、原有业务字段和 prepareArguments 参数兼容能力。兼容函数处理参数副本，避免原地修改已保存的 Session 消息。write/edit 另加业务版本前置条件 expectedContentHash；它是保存安全字段，不是授权字段。修改时传 read 返回的 Hash；write 创建新文件时传 null。pi 完成参数兼容处理后仍须通过 Schema 校验，guardTool 执行前还会重新校验最终参数。
 
 正文路径以 manuscript 为业务目录：既可给 chapter.md，也可给 manuscript/chapter.md，批准显示统一后的项目相对路径。TXT 只读；资料由 MaterialService 的查询用例访问。内部 .cleo 状态和资料事实文件不作为普通正文修改对象。
 
-默认不启用 bash、powershell、ls/find/grep、MCP 或任意第三方工具。正文发现由 list_documents 提供；Web 搜索/访问在 M6 实现，不注册占位工具。
+默认不启用 bash、powershell、ls/find/grep、任意 MCP 或第三方工具自动发现。正文发现由 list_documents 提供；M6 显式接入 pi-web-access，仅开放 web_search、fetch_content、get_search_content，均为低风险读取，使用现有 guardTool 执行边界。具体输入、服务与缓存隔离见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
 
 ## 2. 代码与职责
 
@@ -76,4 +79,4 @@ DocumentService.save 的 options 可指定 overwrite、expectedContentHash 与 s
 - file-tools.test.ts：读取版本、原生替换与 Diff、过期覆盖拒绝、提交前并发修改、遍历/绝对路径/符号链接、审批期间重定向、提交后取消、TXT 只读、UTF-8 校验与错误脱敏。
 - material-tools.test.ts：实际资料导入/索引后的低风险零审批链路、RAG 与相邻片段、来源约束、参数范围及显式工具白名单。
 
-没有为函数拆分或类型调整单独添加单元测试。M5 已接入实际界面三选一与取消，见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。真实供应商/GGUF 仍待验收；Web 能力属于 M6。
+没有为函数拆分或类型调整单独添加单元测试。M5 已接入实际界面三选一与取消，见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。真实供应商/GGUF 仍待验收；M6 的 Web 专项入口为 npm run test:m6、validate:m6 与 validate:m6:electron。

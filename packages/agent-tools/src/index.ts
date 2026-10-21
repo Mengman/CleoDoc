@@ -5,6 +5,7 @@ import type { ApplicationApprovals } from "./tool-authorization.js";
 
 export * from "./tool-authorization.js";
 export * from "./guard-tool.js";
+export * from "./web-access.js";
 
 export function createProjectTools(runtime: ProjectToolContext, approvals: ApplicationApprovals) {
   return [...createFileTools(runtime, approvals), ...createMaterialTools(runtime, approvals)];

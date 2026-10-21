@@ -1,6 +1,6 @@
 # pi 主笔对话运行（M4）
 
-M4 已提交 ac831fa；M5 已将 Desktop 接入，待用户检查。自动测试使用真实 pi SDK、SQLite、fake Provider 和本地 HTTP 服务；真实模型与 GGUF 闭环单独验收。Desktop 接线见 [M5 设计](./DESKTOP_PI_CHAT_DESIGN.md)。
+M4 已提交 ac831fa；M5 已将 Desktop 接入并提交。自动测试使用真实 pi SDK、SQLite、fake Provider 和本地 HTTP 服务；真实模型与 GGUF 闭环单独验收。Desktop 接线见 [M5 设计](./DESKTOP_PI_CHAT_DESIGN.md)。
 
 ## 职责与对象
 
@@ -10,16 +10,17 @@ M4 已提交 ac831fa；M5 已将 Desktop 接入，待用户检查。自动测试
 | --- | --- |
 | [ChatService](../packages/project/src/chat-service.ts) | 项目对话用例、指令读取、项目任务跟踪与取消。依赖 AgentSessions，不依赖 pi。 |
 | [AgentSessions](../packages/contracts/src/chat.ts) | 创建、列表、重命名、历史、生成、压缩和项目关闭端口。 |
+| [openProjectAgent](../packages/agent/src/project-agent.ts) | Agent 统一装配入口，加载 Web 插件、创建项目工具并打开 PiSessions；不依赖 Desktop。 |
 | [PiSessions](../packages/agent/src/pi-sessions.ts) | 实现端口；一个 Map 管缓存、每条 Session 的运行状态、配置更新、事件和闲置回收。 |
 | [createConfiguredAgentSession](../packages/agent/src/configured-agent-session.ts) | 首次执行时装配并返回 Promise<AgentSession>。没有 PiHost 包装对象。 |
 | [pi-model](../packages/agent/src/pi-model.ts) | 将明确选择的供应商、模型、能力和 Key 配置到该 Session 独立的 ModelRuntime。 |
-| [session-resources](../packages/agent/src/session-resources.ts) | 返回原生 DefaultResourceLoader，只加载当前操作的系统、项目指令。 |
+| [session-resources](../packages/agent/src/session-resources.ts) | 返回原生 DefaultResourceLoader，加载当前操作的系统/项目指令和宿主明确选择的扩展。 |
 | [pi-stream-errors](../packages/agent/src/pi-stream-errors.ts) | 仅通过 sanitizePiStreamErrors 脱敏错误，保留原生事件、部分输出和上下文溢出识别。生成和摘要共用此入口。 |
 | [session-files](../packages/agent/src/session-files.ts) | JSONL 项目边界、损坏/重复 ID 检查、保存核对与同步；只有函数，没有 SessionStore。 |
 | [session-history](../packages/agent/src/session-history.ts) | 投影当前分支完整记录，包括压缩前消息、工具结果、思考和压缩边界。 |
 | [DocumentService](../packages/project/src/document-service.ts) | UI 与工具共用的正文保存入口，按文件排队并检查版本。 |
 
-组合根将 PiSessions 注入 ChatService，再交给 ProjectRuntime 管理项目关闭。可运行装配见 [测试夹具](../test/pi-chat-fixture.ts) 和 [真实模型验证入口](../scripts/validate-pi-m4.ts)。
+Desktop 调用 agent.openProjectAgent 获得 PiSessions，再将其注入 ChatService，交给 ProjectRuntime 管理项目关闭。插件初始化与工具列表的装配都位于 agent，Desktop 仅提供配置和平台回调。可运行装配见 [测试夹具](../test/pi-chat-fixture.ts) 和 [真实模型验证入口](../scripts/validate-pi-m4.ts)。
 
 ```mermaid
 classDiagram
@@ -37,6 +38,7 @@ classDiagram
         -Map~string,CachedSession~ sessions
         -boolean closed
         -Promise~void~ closing
+        -Promise~void~ idleCleanup
         -Timer idleTimer
         -PiSessionsOptions options
         +open(options) Promise~PiSessions~
@@ -46,6 +48,7 @@ classDiagram
         -syncConfiguration(cached, config) Promise~void~
         -runOperation(input, action) Promise
         -reclaimIdle(timeoutMs) void
+        -releaseAgent(agent) Promise~void~
         -finishClose() Promise~void~
     }
     class CachedSession {
@@ -128,7 +131,7 @@ SessionRunState 记录当前操作的输入、取消、完成信号、超时、�
 
 已有 sessionId、历史和标题保持不变。指令更新影响下一轮模型请求，历史中的原有快照不会被改写。需要立即切换模型时，先取消当前任务，再发送新一轮请求。
 
-缺失、不可用或不支持的选择明确失败；拒绝 SDK 的隐式模型替换。Key 仅由 readApiKey 注入内存，不生成 pi auth.json/models.json，不进入 JSONL 或业务事件。资源加载关闭环境中的扩展、AGENTS、skills、模板和 MCP，只启用 createProjectTools 返回的工具。
+缺失、不可用或不支持的选择明确失败；拒绝 SDK 的隐式模型替换。Key 仅由 readApiKey 注入内存，不生成 pi auth.json/models.json，不进入 JSONL 或业务事件。资源加载关闭环境中的扩展、AGENTS、skills、模板和内置 MCP 自动发现；工具来自 createProjectTools，以及显式注入的 pi-web-access 三个 Web 工具。关闭原生 AgentSession 前发送 session_shutdown，等待扩展释放资源后再 dispose；指令重载的扩展生命周期由 SDK 负责。Web 的 Exa MCP 是插件固定的搜索传输，不是开放 MCP 自动发现，见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
 
 ## 文件修改与授权
 

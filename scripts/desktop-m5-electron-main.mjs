@@ -10,6 +10,7 @@ import { setTimeout } from "node:timers/promises";
 import { app, BrowserWindow } from "electron";
 
 const output = process.argv[2];
+const webMode = process.argv[3] === "--web";
 if (!output) throw new Error("Missing validation output directory");
 mkdirSync(path.join(output, "user-data"), { recursive: true });
 app.setPath("userData", path.join(output, "user-data"));
@@ -32,7 +33,10 @@ app.whenReady().then(async () => {
       DesktopLlmSettingsService,
       registerDesktopIpc,
     } = await import(pathToFileURL(path.join(output, "adapters.mjs")).href);
-    fixture = await createDesktopChatFixture();
+    fixture = await createDesktopChatFixture({
+      webEnabled: webMode,
+      agentDir: path.join(output, "pi"),
+    });
     await initializeSoftwareConfig({
       environment: { CLEODOC_HOME: path.join(fixture.root, "home") },
     });
@@ -164,11 +168,16 @@ app.whenReady().then(async () => {
     await until(
       `!document.querySelector('[aria-label="停止当前任务"]') && document.querySelector('[role="log"]')?.textContent.includes('A 长任务。')`,
     );
+    if (webMode) await verifyWebTools(fauxAssistantMessage, fauxToolCall, session.id);
     await capture("desktop.png");
     const history = await fixture.desktop.history(fixture.projectId, session.id);
     await fixture.runtime.close();
     await fixture.runtime.open(fixture.directory);
-    assert.deepEqual(await fixture.desktop.history(fixture.projectId, session.id), history);
+    // JSONL omits optional metadata fields whose in-memory value is undefined.
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(await fixture.desktop.history(fixture.projectId, session.id))),
+      JSON.parse(JSON.stringify(history)),
+    );
     assert.equal(
       (await fixture.desktop.listSessions(fixture.projectId)).sessions[0].title,
       "M5 验收对话",
@@ -190,6 +199,13 @@ app.whenReady().then(async () => {
             "project reopen",
             "parallel sessions in UI",
             "independent stop control",
+            ...(webMode
+              ? [
+                  "public web search in UI",
+                  "native HTML extraction in UI",
+                  "stored web continuation in UI",
+                ]
+              : []),
           ],
           historyEntries: history.length,
         },
@@ -258,4 +274,103 @@ async function submit(text) {
   await window.webContents.executeJavaScript(
     `document.querySelector('textarea[aria-label="聊天输入"]').form.requestSubmit()`,
   );
+}
+
+async function verifyWebTools(assistant, toolCall, sessionId) {
+  // Exercise the real extension through the renderer while replacing external transport only.
+  // 1. Provide public search and HTML fixtures through the upstream Exa and fetch adapters.
+  // 2. Submit search and page-reading turns through the actual controlled composer.
+  // 3. Read the native response reference and retrieve its next page without approval.
+  const url = "https://93.184.216.34/article";
+  globalThis.fetch = async (input) => {
+    // Supply deterministic upstream HTTP data inside the actual Electron process.
+    // 1. Return a cited result from the Exa MCP endpoint.
+    // 2. Return a substantial article for the public page destination.
+    // 3. Reject every unplanned external request.
+    if (String(input).startsWith("https://mcp.exa.ai/mcp"))
+      return globalThis.Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                results: [{ title: "灯塔公开资料", url, text: "灯塔历史与航海记录" }],
+              }),
+            },
+          ],
+        },
+      });
+    if (String(input) === url)
+      return new globalThis.Response(
+        `<html><head><title>灯塔公开资料</title></head><body><article><h1>灯塔公开资料</h1><p>${"守卫在暴风雨前收到一封信。".repeat(400)}</p></article></body></html>`,
+        { headers: { "content-type": "text/html" } },
+      );
+    throw new Error("Unexpected web validation request");
+  };
+  fixture.faux.setResponses([
+    assistant(toolCall("web_search", { query: "灯塔历史" })),
+    assistant("网页搜索验证完成。"),
+  ]);
+  await submit("搜索灯塔公开资料。");
+  await until(
+    `document.querySelector('[role="log"]')?.textContent.includes('网页搜索验证完成。') && !document.querySelector('[aria-label="停止当前任务"]')`,
+  );
+  fixture.faux.setResponses([
+    assistant(toolCall("fetch_content", { url })),
+    assistant("网页正文读取完成。"),
+  ]);
+  await submit("读取搜索结果的网页正文。");
+  await until(
+    `document.querySelector('[role="log"]')?.textContent.includes('网页正文读取完成。') && !document.querySelector('[aria-label="停止当前任务"]')`,
+  );
+  const history = await fixture.desktop.history(fixture.projectId, sessionId);
+  const fetched = history.findLast(
+    (entry) =>
+      entry.type === "message" && entry.role === "tool" && entry.toolName === "fetch_content",
+  );
+  assert.equal(fetched?.isError, false);
+  assert.match(fetched.text, /灯塔公开资料/u);
+  fixture.faux.setResponses([
+    assistant(
+      toolCall("get_search_content", {
+        responseId: fetched.details.responseId,
+        urlIndex: 0,
+        offset: 1200,
+        limit: 400,
+      }),
+    ),
+    assistant("网页后续内容读取完成。"),
+  ]);
+  await submit("继续读取网页后面的内容。");
+  await until(
+    `document.querySelector('[role="log"]')?.textContent.includes('网页后续内容读取完成。') && !document.querySelector('[aria-label="停止当前任务"]')`,
+  );
+  assert.equal(
+    await window.webContents.executeJavaScript(
+      `document.querySelectorAll('button[title*="本次程序运行期间"]').length`,
+    ),
+    0,
+  );
+  const continued = (await fixture.desktop.history(fixture.projectId, sessionId))
+    .filter((entry) => entry.type === "message" && entry.role === "tool")
+    .at(-1);
+  assert.equal(continued?.toolName, "get_search_content");
+  assert.equal(continued.isError, false);
+  assert.match(continued.text, /暴风雨/u);
+  assert.equal(
+    await window.webContents.executeJavaScript(`(() => {
+      const summaries = [...document.querySelectorAll('[role="log"] details > summary')];
+      return [["web_search", "${url}"], ["fetch_content", "灯塔公开资料"], ["get_search_content", "暴风雨"]].every(([name, text]) => {
+        const summary = summaries.find((item) => item.textContent.trim() === "工具结果：" + name);
+        if (!summary) return false;
+        summary.parentElement.open = true;
+        const content = summary.parentElement.querySelector('pre');
+        return content?.getBoundingClientRect().height > 0 && content.textContent.includes(text);
+      });
+    })()`),
+    true,
+  );
+  await capture("web.png");
 }

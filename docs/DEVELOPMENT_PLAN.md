@@ -8,7 +8,7 @@
 
 **状态：原后续开发计划暂停。** 自 2026-10-20 起，暂不继续下文 v0.3 剩余任务、v0.4 和后续候选能力，优先讨论以 pi Agent 框架替代自研 Agent Loop、工具执行和上下文压缩等通用机制，让 CleoDoc 集中维护文档处理、UI 与本地 RAG。
 
-当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进改造；M0～M5 已提交，M4 提交为 `ac831fa`；M5 Desktop 接入与旧实现清理待用户检查，真实模型/GGUF 验收尚未执行；旧 SQL 对话和执行链已移除。
+当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进改造；M0～M5 已提交，M4 提交为 `ac831fa`；M5 Desktop 接入与旧实现清理已提交 `2c695cc`，M6 Web 已实现待检查，真实模型/GGUF 验收尚未执行；旧 SQL 对话和执行链已移除。
 
 当前已确认使用 pi-coding-agent SDK 承接 Session、JSONL、上下文压缩与模型接入，复用其底层 Agent Loop 和工具执行；不兼容旧项目，不建设旧数据转换、双写或旧项目升级路径。本次数据库直接重构，抛弃所有遗留数据库数据，删除历史 Schema 升级链路，不编写迁移、转换或回填逻辑。新项目格式为 v2、数据库基线为 v1；M2 已删除旧 SQL 会话和升级链路，字段见数据库与项目存储设计。
 
@@ -29,11 +29,11 @@
 | M2       | 数据库直接重构、删除历史升级链路、原生 pi Session 与元数据、指令存储、项目独占写入；删除独立 Conversation 层与 ModelCall 审计 | 已提交 `30b8e48`；`npm run test:m2` 验证新存储，生产对话接入等待 M4/M5。     |
 | M3       | 集中工具、单次授权对象保存 args、无参 getAuthKey()、消息模板、公共目录检查与三种决定                                          | 已提交 `eebbae4`；`npm run test:m3` 验证集中工具与授权，正式 UI 在 M5 接入。 |
 | M4       | pi Session、模型配置、主笔上下文、同 Session 压缩与完整历史投影，删除旧 Session 分段语义                                      | 已提交 `ac831fa`；`npm run test:m4`，真实供应商/GGUF 待验收。                  |
-| M5       | Desktop 接线、事件投影、操作类型/对象/范围及三选一审批、完整项目生命周期                                                      | 已实现、待检查；`npm run test:m5` 与真实 Electron 窗口验证。                                           |
-| M6       | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界                                                      | 待开始；服务尚未选择。                                                       |
+| M5       | Desktop 接线、事件投影、操作类型/对象/范围及三选一审批、完整项目生命周期                                                      | 已提交 `2c695cc`；`npm run test:m5` 与真实 Electron 窗口验证。                                           |
+| M6       | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界                                                      | 已实现、待检查；pi-web-access 三工具，Exa 公共 MCP 与 HTTP。                                                       |
 | M7       | 删除旧机制、model-providers 与 CLI，安装包验收                                                                                | 代码清理已按批准提前完成；安装包与最终验收待执行。 |
 
-M0～M5 已提交；M5 待用户检查。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。Web 未落实时如需缩减交付范围，应明确调整计划，不能直接勾选完成。
+M0～M5 已提交；M6 已实现待用户检查。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。真实模型与安装版检查不由自动化样例替代。
 
 ### 0.2 里程碑交付与检查方式
 
@@ -93,10 +93,10 @@ M0～M4 先通过可重复运行的开发验证入口检查 SDK、业务和数�
 
 #### M6：Web 搜索与访问可用
 
-- **交付**：确定并接入搜索服务、网页访问工具及所需配置；补充网络失败行为和测试。
+- **交付**：直接加载 pi-web-access@0.44.0，开放 web_search、fetch_content、get_search_content；采用无 Key 的 Exa 公共 MCP 与 HTTP，软件配置控制开关、超时和正文首段长度。边界见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
 - **检查**：在 Desktop 请求搜索资料并打开结果，检查可追溯的来源；首次搜索、新站点、公开重定向均无需授权。断网、超时、超大响应时给出明确结果并能继续对话。
 - **通过标准**：使用实际服务完成搜索与读取；不把账户操作或远端修改混作公开读取；结果不自动导入项目，也不隐式上传项目内容。
-- **依赖**：工具基础依赖 M3，完整 Desktop 演示依赖 M5。搜索服务须在本阶段实现前选定。
+- **依赖**：工具基础依赖 M3，完整 Desktop 演示依赖 M5。当前搜索服务为 Exa 公共 MCP。
 
 #### M7：清理旧实现并交付安装包
 
@@ -202,7 +202,7 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 - 后续精简：流适配改为 sanitizePiStreamErrors，仅脱敏错误并保留部分输出；请求超时、输出限制和取消复用原生能力。25 个对话相关回归通过，涵盖首次/复用实例的请求超时、原生输出上限、错误正文保留、取消和压缩；格式、lint、类型检查及 Core/Desktop 构建通过。
 - 代码位置、注册流程、故障语义和验收步骤见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
 
-### M5 实施记录（待检查）
+### M5 实施记录（已提交）
 
 - Desktop 生产入口装配 PiSessions 与项目 ChatService，随 ProjectService 生命周期打开/关闭；删除聊天和设置页对旧 ProviderService 的依赖，不新增平行业务服务。
 - Typed IPC 与 Renderer 全面使用 Session，命令和事件按项目、Session、requestId 隔离，独立 approvalId 接回三种决定。取消、关闭和迟到事件不会批准其他请求。
@@ -212,6 +212,13 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 - 验证入口为 `npm run test:m5` 与 `npm run validate:m5:electron`。后者通过真实隐藏 Electron 窗口点击完整链路并输出截图/报告；自动推理均为 fake。真实供应商/GGUF 与安装版仍待人工验收，Web 工具留在 M6。
 - 验证结果：全量 57 个文件、272 个测试通过；format:check、lint、typecheck、Core/Desktop 构建通过；真实隐藏 Electron 窗口的 10 项检查通过，报告和截图保存在 `.npm-cache/desktop-m5/`。
 - 具体结构和边界见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。AGENTS.md 未改动。
+
+### M6 实施记录（待检查）
+
+- 固定上游插件版本；agent.openProjectAgent 统一加载插件和装配工具，Desktop 不直接调用 Web 初始化函数。原生 ExtensionFactory 显式注入各 AgentSession；继续关闭环境自动发现，仅注册三个低风险工具，不增加 Web Service 或另一个缓存/会话模型。
+- 搜索与公开页面无需审批。工具参数收窄为当前能力；私网、跳转、URL 凭据、文件协议、跨 Session 结果 ID 及响应大小有验证。插件事件负责缓存持有/恢复，项目关闭及闲置回收先执行原生关闭事件。
+- `npm run test:m6` 使用真实 SDK/插件/本地存储与 fake 推理和 HTTP。`npm run validate:m6` 检查真实 Exa 搜索、RFC 正文和缓存后续片段。`npm run validate:m6:electron` 检查真实桌面 UI、Preload、IPC、三工具展示、零审批及 JSONL 重开；推理和 HTTP 为固定样例。
+- 本阶段不启用账户、认证浏览、图片/PDF/视频、浏览器自动化、远端写入、资料自动导入或供应商切换。真实模型自主选择 Web 工具与安装版继续由用户检查，M7 未完成。
 
 ### M5 后首次扫描（清理前记录）
 
@@ -519,6 +526,19 @@ flowchart LR
 - v0.4 的 TipTap 和 Git 领域设计可在 v0.3 期间研究，但正式产品开发必须在 v0.3 UI 基线稳定后重新确认范围。
 
 ## 7. 后续版本候选范围
+
+### 已确认后续需求：用户选择 Web 搜索提供商
+
+状态：需求已确认，尚未排期；不纳入当前 M6 的实现范围。
+
+- 用户可以自行选择 Web 搜索提供商，不再固定为 Exa。候选包括 Exa、Tavily、TinyFish 和无需 Key 的 DuckDuckGo，复用 pi-web-access 已有适配。
+- 需要凭据的服务允许用户配置自己的 API Key，复用软件安全凭据存储；不将密钥写入项目或对话历史。
+- 界面说明各服务是否需要 Key、免费额度及可用性限制；具体额度在实施时重新核实。
+- 默认提供商、切换生效时机及是否提供备用服务路由，留待技术设计确认；不得静默切换用户选择的提供商。
+
+当前三工具实现与边界见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
+
+### 其他候选
 
 以下能力不因本文件列出而自动获得版本范围，实施前必须重新规划：新 Provider 接入、跨厂商模型调用记录、统一问题诊断、知识图、事实抽取、阶段 Agent、文件夹批量导入、DOCX/PDF/EPUB、个人资料库、云同步、多人协作、OCR、插件和 ANN。
 

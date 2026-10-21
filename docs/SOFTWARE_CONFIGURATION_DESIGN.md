@@ -37,6 +37,12 @@ CleoDoc 把“配置”和“运行状态”分开保存：
 
 该能力不自动授权新增 UI；设置入口的可见改动在 Desktop 接线阶段明确。数据归属与加载关系见[数据库与项目存储设计](./DATABASE_DESIGN.md#5-项目指令与系统指令)。
 
+### Web 工具
+
+软件字段 `web.enabled`（默认 true）、`web.fetchTimeoutMs`（默认 30000，最大 120000）和 `web.maxInlineChars`（默认 12000，最大 100000）允许用户 YAML 覆盖，修改后重启生效。本阶段不新增设置页控件。
+
+搜索固定为无 Key 的 Exa MCP，读取固定为公开 HTTP。`<软件目录>/pi/web-search.json` 只由宿主从软件配置生成；不作为第二配置入口，不加载用户 pi 环境或继承的 Exa Key。字段作用、进程环境与缓存规则见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
+
 ## 2. 合并与错误处理
 
 加载顺序固定为：

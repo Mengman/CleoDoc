@@ -4,7 +4,7 @@
 
 ## 当前可用边界
 
-项目创建、打开、关闭、正文读取、资料导入和本地检索继续可用。Desktop 已通过项目 ChatService 接入原生 pi Session、模型、集中工具和授权，支持并行 Session、完整历史、压缩与取消。旧 SQL 对话、自研 Loop、压缩、Tool Runtime、CLI 与 model-providers 已删除；真实模型/GGUF、安装版和 Web 尚未验收。
+项目创建、打开、关闭、正文读取、资料导入和本地检索继续可用。Desktop 已通过项目 ChatService 接入原生 pi Session、模型、集中工具和授权，支持并行 Session、完整历史、压缩与取消。旧 SQL 对话、自研 Loop、压缩、Tool Runtime、CLI 与 model-providers 已删除；M6 已显式加载 pi-web-access，提供搜索、公开网页读取和缓存分页；真实模型/GGUF 与安装版仍待人工验收。
 
 ## 模块与实际代码
 
@@ -52,3 +52,7 @@ Session 恢复只接受 ID，从当前项目 sessions 目录解析文件。严�
 完整字段、故障规则和验收入口见 [数据库与项目存储设计](./DATABASE_DESIGN.md)，实施状态以 [开发计划](./DEVELOPMENT_PLAN.md) 为准。当前验证使用真实 SQLite/pi SDK 和 fake 模型，未代替真实供应商、安装版或断电测试。
 
 M4 运行流程见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)，M5 生产装配、事件与 UI 状态见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。
+
+## Web 能力
+
+`agent-tools/web-access.ts` 装饰上游原生扩展工厂，筛选 `web_search`、`fetch_content`、`get_search_content` 并复用项目执行边界。`agent/project-agent.ts::openProjectAgent` 统一加载插件、创建项目工具并打开 `PiSessions`；Desktop 只提供配置和平台回调。`PiSessions` 通过原生 ResourceLoader 加载并管理每个 Session 的扩展生命周期；搜索、HTTP 与缓存由插件实现。源码职责、隔离与验证见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。

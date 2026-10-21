@@ -4,6 +4,7 @@ import {
   type AgentSession,
   type SessionManager,
   type ToolDefinition,
+  type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import type { AgentRunInput } from "../../contracts/src/index.js";
 import { AppError } from "../../contracts/src/index.js";
@@ -15,6 +16,10 @@ export async function createConfiguredAgentSession(
     readonly manager: SessionManager;
     readonly agentDir: string;
     readonly tools: readonly ToolDefinition[];
+    readonly extensions?: {
+      readonly factories: readonly ExtensionFactory[];
+      readonly toolNames: readonly string[];
+    };
     readonly getInstructions: () => AgentRunInput["instructions"];
   },
 ): Promise<AgentSession> {
@@ -36,6 +41,7 @@ export async function createConfiguredAgentSession(
     agentDir: options.agentDir,
     settingsManager,
     getInstructions: options.getInstructions,
+    extensions: options.extensions?.factories,
   });
   const { session, modelFallbackMessage } = await createAgentSession({
     cwd: options.manager.getCwd(),
@@ -46,7 +52,7 @@ export async function createConfiguredAgentSession(
     settingsManager,
     resourceLoader,
     sessionManager: options.manager,
-    tools: options.tools.map((tool) => tool.name),
+    tools: [...options.tools.map((tool) => tool.name), ...(options.extensions?.toolNames ?? [])],
     customTools: [...options.tools],
   });
   try {

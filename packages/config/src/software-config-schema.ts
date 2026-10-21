@@ -76,6 +76,13 @@ export const softwareConfigSchema = z
           .strict(),
       })
       .strict(),
+    web: z
+      .object({
+        enabled: z.boolean(),
+        fetchTimeoutMs: positiveInteger.max(120_000),
+        maxInlineChars: positiveInteger.max(100_000),
+      })
+      .strict(),
     rag: z
       .object({
         retrieval: z

@@ -29,6 +29,8 @@ npm run desktop:preview
 
 一个 Session 对应 `.cleo/sessions/` 内的一份 pi JSONL。桌面支持完整历史、标题修改、原生压缩、停止和多个 Session 并行运行。低风险读取/查询直接执行，修改工具显示实际目标并提供“本次允许 / 本次拒绝 / 总是允许”。文件修改仍执行路径和版本校验。
 
+Web 能力直接集成 pi-web-access，提供 `web_search`、`fetch_content`、`get_search_content`。默认使用无需 Key 的 Exa 搜索与公开网页读取，低风险调用无需审批；不自动将结果导入资料。配置与边界见 [Web 工具接入](./docs/PI_WEB_ACCESS_DESIGN.md)。
+
 系统指令默认读取安装资源 `system.md`；可在软件配置中选择用户自己的替代文本文件。项目指令只保存当前一份 `.cleo/INSTRUCTIONS.md`。
 
 软件默认配置为 `resources/config/software-default.yaml`。用户设置和最近项目状态分别保存为操作系统 CleoDoc 配置目录中的 `config.yaml` 与 `state.yaml`；开发/测试可用 `CLEODOC_HOME` 指定独立目录。配置规则见[软件配置设计](./docs/SOFTWARE_CONFIGURATION_DESIGN.md)。
@@ -44,7 +46,9 @@ npm run build
 npm run desktop:build
 ```
 
-`npm run test:m2`、`test:m3`、`test:m4`、`test:m5` 提供专项回归。`npm run validate:m5:electron` 使用真实桌面界面与隔离样例，模型推理为 fake，结果写入 `.npm-cache/desktop-m5/`。
+`npm run test:m2`、`test:m3`、`test:m4`、`test:m5`、`test:m6` 提供专项回归。`npm run validate:m5:electron` 使用真实桌面界面与隔离样例，模型推理为 fake，结果写入 `.npm-cache/desktop-m5/`。
+
+`npm run validate:m6` 使用真实 Exa 搜索与公开 RFC 文档，模型为 fake；`npm run validate:m6:electron` 在真实 Electron 窗口验证三工具及原有桌面链路，推理与 HTTP 为固定样例。
 
 `npm run validate:m4` 是真实供应商/GGUF 验证入口；运行前先检查脚本，再为当前进程设置 `CLEODOC_API_KEY` 和 `CLEODOC_M4_ALLOW_WRITE=1`，仅授权其独立合成样例。自动测试不使用真实远程模型。
 

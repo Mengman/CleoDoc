@@ -29,7 +29,8 @@
     "electron.vite.config.ts",
     "vitest.config.ts",
     "eslint.config.js",
-    "scripts/validate-pi-m4.ts"
+    "scripts/validate-pi-m4.ts",
+    "scripts/validate-pi-m6.ts"
   ],
   "exclude": ["dist", "node_modules", "out"]
 }
