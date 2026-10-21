@@ -8,7 +8,7 @@
 
 **状态：原后续开发计划暂停。** 自 2026-10-20 起，暂不继续下文 v0.3 剩余任务、v0.4 和后续候选能力，优先讨论以 pi Agent 框架替代自研 Agent Loop、工具执行和上下文压缩等通用机制，让 CleoDoc 集中维护文档处理、UI 与本地 RAG。
 
-当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进改造；M0～M5 已提交，M4 提交为 `ac831fa`；M5 Desktop 接入与旧实现清理已提交 `2c695cc`，M6 Web 已实现待检查，真实模型/GGUF 验收尚未执行；旧 SQL 对话和执行链已移除。
+当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进改造；M0～M6 已提交，M4 为 `ac831fa`、M5 为 `2c695cc`、M6 为 `7de0107`；M7 已交付 Windows 安装包与运行包验证，最终人工发布门待完成，真实模型/GGUF 验收尚未执行；旧 SQL 对话和执行链已移除。
 
 当前已确认使用 pi-coding-agent SDK 承接 Session、JSONL、上下文压缩与模型接入，复用其底层 Agent Loop 和工具执行；不兼容旧项目，不建设旧数据转换、双写或旧项目升级路径。本次数据库直接重构，抛弃所有遗留数据库数据，删除历史 Schema 升级链路，不编写迁移、转换或回填逻辑。新项目格式为 v2、数据库基线为 v1；M2 已删除旧 SQL 会话和升级链路，字段见数据库与项目存储设计。
 
@@ -30,10 +30,10 @@
 | M3       | 集中工具、单次授权对象保存 args、无参 getAuthKey()、消息模板、公共目录检查与三种决定                                          | 已提交 `eebbae4`；`npm run test:m3` 验证集中工具与授权，正式 UI 在 M5 接入。 |
 | M4       | pi Session、模型配置、主笔上下文、同 Session 压缩与完整历史投影，删除旧 Session 分段语义                                      | 已提交 `ac831fa`；`npm run test:m4`，真实供应商/GGUF 待验收。                  |
 | M5       | Desktop 接线、事件投影、操作类型/对象/范围及三选一审批、完整项目生命周期                                                      | 已提交 `2c695cc`；`npm run test:m5` 与真实 Electron 窗口验证。                                           |
-| M6       | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界                                                      | 已实现、待检查；pi-web-access 三工具，Exa 公共 MCP 与 HTTP。                                                       |
-| M7       | 删除旧机制、model-providers 与 CLI，安装包验收                                                                                | 代码清理已按批准提前完成；安装包与最终验收待执行。 |
+| M6       | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界                                                      | 已提交 `7de0107`；三工具与实际服务验证通过，真实模型待人工验收。                                                       |
+| M7       | 删除旧机制、model-providers 与 CLI，安装包验收                                                                                | 代码清理已完成；已增加 Windows 打包和运行包验证，人工安装/真实模型发布门仍待完成。 |
 
-M0～M5 已提交；M6 已实现待用户检查。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。真实模型与安装版检查不由自动化样例替代。
+M0～M6 已提交；M7 交付与验证见 [发行验收](./PI_RELEASE_VALIDATION.md)。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。真实模型与安装版检查不由自动化样例替代。
 
 ### 0.2 里程碑交付与检查方式
 
@@ -213,12 +213,19 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 - 验证结果：全量 57 个文件、272 个测试通过；format:check、lint、typecheck、Core/Desktop 构建通过；真实隐藏 Electron 窗口的 10 项检查通过，报告和截图保存在 `.npm-cache/desktop-m5/`。
 - 具体结构和边界见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。AGENTS.md 未改动。
 
-### M6 实施记录（待检查）
+### M6 实施记录（已提交）
 
 - 固定上游插件版本；agent.openProjectAgent 统一加载插件和装配工具，Desktop 不直接调用 Web 初始化函数。原生 ExtensionFactory 显式注入各 AgentSession；继续关闭环境自动发现，仅注册三个低风险工具，不增加 Web Service 或另一个缓存/会话模型。
 - 搜索与公开页面无需审批。工具参数收窄为当前能力；私网、跳转、URL 凭据、文件协议、跨 Session 结果 ID 及响应大小有验证。插件事件负责缓存持有/恢复，项目关闭及闲置回收先执行原生关闭事件。
 - `npm run test:m6` 使用真实 SDK/插件/本地存储与 fake 推理和 HTTP。`npm run validate:m6` 检查真实 Exa 搜索、RFC 正文和缓存后续片段。`npm run validate:m6:electron` 检查真实桌面 UI、Preload、IPC、三工具展示、零审批及 JSONL 重开；推理和 HTTP 为固定样例。
 - 本阶段不启用账户、认证浏览、图片/PDF/视频、浏览器自动化、远端写入、资料自动导入或供应商切换。真实模型自主选择 Web 工具与安装版继续由用户检查，M7 未完成。
+
+### M7 实施记录（最终人工发布门待完成）
+
+- 复查旧 CLI、model-providers 与自研执行/SQL 对话链路，源码、依赖和生产入口均已移除。没有为名称相近的原生消息检查或 SDK 验证代码新增替代层。
+- Windows NSIS 安装包与实际运行包检查入口已具备；检查使用真实生产 Main/Preload/IPC、真实 GGUF/Worker/SQLite 与安全凭据存储，覆盖工具授权、Web、原生压缩与进程重启恢复。推理和公开 Web 传输为固定样例。
+- 修复发行验证发现的 Web 插件失败信息泄露，新增功能回归测试；没有为装配、脚本拆分或类型改动增加单元测试。
+- 操作、报告与未完成的人工发布门统一见 [pi 迁移发行与验收](./PI_RELEASE_VALIDATION.md)。不自动安装或覆盖用户现有应用，不宣称真实远程模型、人工安装和全部平台已验收。
 
 ### M5 后首次扫描（清理前记录）
 

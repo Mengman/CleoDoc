@@ -1,5 +1,6 @@
 appId: org.cleodoc.desktop
 productName: CleoDoc
+electronDist: node_modules/electron/dist
 directories:
   output: release/desktop
 files:

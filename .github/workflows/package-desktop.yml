@@ -23,8 +23,26 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run package:desktop
+      - run: npm run validate:m7:packaged
+        if: runner.os == 'Windows'
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: cleodoc-windows-packaged-validation
+          path: |
+            .npm-cache/desktop-m7/**/report.json
+            .npm-cache/desktop-m7/**/imports.json
+            .npm-cache/desktop-m7/**/error.log
+            .npm-cache/desktop-m7/**/process.log
+            .npm-cache/desktop-m7/**/*.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: cleodoc-desktop-${{ runner.os }}-${{ runner.arch }}
-          path: release/desktop/*
+          path: |
+            release/desktop/*.exe
+            release/desktop/*.dmg
+            release/desktop/*.AppImage
+            release/desktop/*.blockmap
+            release/desktop/*.yml
           if-no-files-found: error

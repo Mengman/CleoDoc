@@ -1,6 +1,6 @@
 # CleoDoc 文档索引
 
-本目录记录 CleoDoc 的产品、当前实现和专题设计。v0.1 CLI 与 v0.2 Desktop 已完成，v0.3 已完成 UI 框架、页面迁移和资料导入进度/历史。原后续开发计划已暂停；pi 六边形目标架构已通过审核，M0～M5 已提交，M6 Web 三工具已实现待检查，旧 CLI/Provider 与无用途实现已按批准清理；真实供应商与 GGUF 验收仍单独执行。
+本目录记录 CleoDoc 的产品、当前实现和专题设计。v0.1 CLI 与 v0.2 Desktop 已完成，v0.3 已完成 UI 框架、页面迁移和资料导入进度/历史。原后续开发计划已暂停；pi 六边形目标架构已通过审核，M0～M6 已提交，M7 已交付 Windows 安装包与运行包验证，最终人工发布门待完成，旧 CLI/Provider 与无用途实现已按批准清理；真实供应商与安装版人工验收仍单独执行。
 
 ## 阅读顺序
 
@@ -20,6 +20,7 @@
 | [数据库与项目存储设计](./DATABASE_DESIGN.md)                         | M2 已通过审核的表结构、文件事实源、Session/指令存储、项目锁与恢复；新项目格式 v2、数据库基线 v1 | RAG 排序算法、实际 SDK/数据库实现和 UI 设计    |
 | [旧会话压缩方案（历史对照）](./SESSION_COMPACTION_DESIGN.md)                       | 旧自研预算、分段压缩与输入设计；当前实现见 pi 主笔对话运行                                                        | 通用 Tool 规范                                 |
 | [Tool Call 设计](./TOOL_CALL_DESIGN.md)                              | 当前原生工具清单、授权与缓存、文件版本保护及 M3 验收                                            | 文档编辑模型和 RAG 排序算法                    |
+| [pi 迁移发行与验收](./PI_RELEASE_VALIDATION.md) | M7 安装包、运行包验证和人工发布门 | 不把固定模型响应当作真实模型验收 |
 | [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md) | M6 的 pi-web-access 三工具、软件策略、隔离、原生生命周期与验证 | 额外插件、认证浏览与资料自动导入 |
 | [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)                       | M4 的 Session 类图、并发/回收、环境更新、原生压缩、历史和验证入口                              | Desktop UI 与 Web 能力                         |
 | [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md) | M5 的生产装配、Typed IPC、并行视图、授权和真实窗口验证 | pi SDK 内部运行与 Web 能力 |

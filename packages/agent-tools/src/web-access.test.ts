@@ -221,11 +221,32 @@ describe("M6 integrated pi-web-access", () => {
     );
     const large = await call(fixture, session.id, "fetch_content", { url: PAGE });
     expect(large.isError).toBe(true);
-    expect(large.text).toContain("large");
+    expect(large.text).toContain("响应过大");
     mockNetwork();
     expect((await call(fixture, session.id, "fetch_content", { url: PAGE })).isError).not.toBe(
       true,
     );
+  });
+  it("hides native plugin setup hints and absolute cache paths when extraction fails", async () => {
+    // Keep third-party failure diagnostics outside user-visible history and model context.
+    const fixture = await setup();
+    const session = fixture.desktop.createSession(fixture.projectId);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("<html><title>broken</title></html>", {
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    );
+    const result = await call(fixture, session.id, "fetch_content", { url: PAGE });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("Web 工具执行失败");
+    expect(result.text).not.toContain(root);
+    expect(result.text).not.toContain("web-search.json");
+    expect(result.text).not.toContain("tinyfishApiKey");
+    expect(JSON.stringify(result.details ?? null)).not.toContain(root);
   });
   it("cancels a waiting page independently while another session searches", async () => {
     // Keep independent native sessions responsive while cancelling one pending network request.
@@ -300,6 +321,7 @@ describe("M6 integrated pi-web-access", () => {
     );
     const timedOut = await call(fixture, session.id, "fetch_content", { url: PAGE });
     expect(timedOut.isError).toBe(true);
+    expect(timedOut.text).toContain("超时");
     mockNetwork();
     expect((await call(fixture, session.id, "fetch_content", { url: PAGE })).isError).not.toBe(
       true,

@@ -59,6 +59,8 @@ npm run package:desktop:dir
 npm run package:desktop
 ```
 
+Windows 打包后运行 `npm run validate:m7:packaged`，可在独立配置下检查真实运行包、GGUF、工具、压缩和重启恢复；推理与 Web 使用固定样例。报告与人工发布门见 [发行验收](./docs/PI_RELEASE_VALIDATION.md)。
+
 产物位于 `release/desktop/`。原生依赖应在目标操作系统上构建，GitHub Actions 的 Package Desktop 工作流提供平台制品。安装版与真实模型验收状态以开发计划为准，不由自动化构建代替。
 
 ## 项目文档

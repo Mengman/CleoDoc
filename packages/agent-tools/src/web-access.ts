@@ -109,11 +109,21 @@ export function createWebAccessExtension(
                     parameters: webParameters(tool),
                     requiresAuthorization: false,
                     async execute(id, args, signal, update, context) {
+                      // Validate public inputs and keep plugin failure details outside model and UI output.
                       if (tool.name === "fetch_content")
                         validatePageArguments(args as Record<string, unknown>);
                       if (tool.name === "get_search_content")
                         validateStoredReference(args as Record<string, unknown>, context);
-                      return tool.execute(id, args, signal, update, context);
+                      const result = await tool.execute(id, args, signal, update, context);
+                      if (result.isError) {
+                        signal?.throwIfAborted();
+                        const text = result.content
+                          .filter((item) => item.type === "text")
+                          .map((item) => item.text)
+                          .join("\n");
+                        throw publicWebFailure(text);
+                      }
+                      return result;
                     },
                   },
                   runtime,
@@ -126,6 +136,16 @@ export function createWebAccessExtension(
         },
       }),
     );
+}
+
+function publicWebFailure(text: string): AppError {
+  // Preserve actionable failure categories without exposing upstream paths or unsupported setup advice.
+  const message = /too large|size limit|exceeds.*limit/iu.test(text)
+    ? "网页响应过大，无法读取，请选择其他页面。"
+    : /timeout|timed out|aborted/iu.test(text)
+      ? "Web 请求超时，请稍后重试。"
+      : "Web 工具执行失败，请检查网络和目标地址，或重新搜索、读取网页。";
+  return new AppError("TOOL_EXECUTION_FAILED", message);
 }
 
 function webParameters(tool: ToolDefinition): TSchema {
