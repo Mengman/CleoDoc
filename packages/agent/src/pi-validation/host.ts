@@ -1,3 +1,4 @@
+import type { ResourceLoader } from "@earendil-works/pi-coding-agent";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -25,13 +26,15 @@ export async function createValidationHost(options: {
   extensions?: ExtensionFactory[];
   tools?: ToolDefinition[];
   manager?: SessionManager;
+  cwd?: string;
+  resources?: (settings: SettingsManager, agentDir: string) => Promise<ResourceLoader>;
 }) {
   // Assemble a fake-backed SDK host without reading user configuration or credentials.
   // 1. Create isolated directories and in-memory model, credential, and settings stores.
   // 2. Register a deterministic provider and disable automatic resource discovery.
   // 3. Create and bind one native AgentSession with an explicit tool allowlist.
   if (VERSION !== PI_VALIDATION_VERSION) throw new Error(`Unexpected pi SDK version: ${VERSION}`);
-  const cwd = path.join(options.root, "project");
+  const cwd = options.cwd ?? path.join(options.root, "project");
   const agentDir = path.join(options.root, "agent");
   const sessionDir = path.join(cwd, ".cleo", "sessions");
   await mkdir(options.root, { recursive: true });
@@ -61,19 +64,22 @@ export async function createValidationHost(options: {
     compaction: { enabled: false, reserveTokens: 512, keepRecentTokens: 64 },
     retry: { enabled: false },
   });
-  const resourceLoader = new DefaultResourceLoader({
-    cwd,
-    agentDir,
-    settingsManager,
-    noExtensions: true,
-    noSkills: true,
-    noPromptTemplates: true,
-    noThemes: true,
-    noContextFiles: true,
-    systemPrompt: VALIDATION_SYSTEM_PROMPT,
-    appendSystemPromptOverride: () => [],
-    extensionFactories: options.extensions ?? [],
-  });
+  const resourceLoader =
+    options.resources === undefined
+      ? new DefaultResourceLoader({
+          cwd,
+          agentDir,
+          settingsManager,
+          noExtensions: true,
+          noSkills: true,
+          noPromptTemplates: true,
+          noThemes: true,
+          noContextFiles: true,
+          systemPrompt: VALIDATION_SYSTEM_PROMPT,
+          appendSystemPromptOverride: () => [],
+          extensionFactories: options.extensions ?? [],
+        })
+      : await options.resources(settingsManager, agentDir);
   await resourceLoader.reload();
   const extensionsResult = resourceLoader.getExtensions();
   if (extensionsResult.errors.length > 0) {

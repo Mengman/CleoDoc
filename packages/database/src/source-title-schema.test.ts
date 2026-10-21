@@ -21,13 +21,18 @@ afterEach(async () => {
   );
 });
 
-describe("sources title schema", () => {
+describe("material_sources title schema", () => {
+  // Verify that the operation material_sources title schema.
   it("rejects duplicate material titles in one project", async () => {
+    // Verify that the operation rejects duplicate material titles in one project.
     const root = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(root, "novel.cleo"),
     );
-    const database = await ProjectDatabase.open(project.root, TEST_DATABASE_OPTIONS);
+    const database = await ProjectDatabase.open(project.root, {
+      ...TEST_DATABASE_OPTIONS,
+      projectId: project.manifest.id,
+    });
     try {
       const repository = new MaterialRepository(database);
       await repository.upsert(source(project.manifest.id, "source-a", "同名资料", "a.txt", "a"));
@@ -47,6 +52,7 @@ function source(
   fileName: string,
   hashSeed: string,
 ): MaterialSource {
+  // Prepare or inspect the isolated fixture state.
   const now = new Date().toISOString();
   return {
     schemaVersion: 1,

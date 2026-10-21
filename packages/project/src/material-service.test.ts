@@ -25,7 +25,12 @@ afterEach(async () => {
 });
 
 describe("MaterialService", () => {
+  // Verify that the operation MaterialService.
   it("imports TXT and Markdown into portable facts and rejects duplicate content", async () => {
+    // Verify that the operation imports TXT and Markdown into portable facts and rejects duplicate content.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -144,6 +149,10 @@ describe("MaterialService", () => {
   });
 
   it("detects GB2312-compatible files and stores a normalized UTF-8 project copy", async () => {
+    // Verify that the operation detects GB2312-compatible files and stores a normalized UTF-8 project copy.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -171,6 +180,10 @@ describe("MaterialService", () => {
   });
 
   it("detects and persists ordered source languages", async () => {
+    // Verify that the operation detects and persists ordered source languages.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -219,6 +232,10 @@ describe("MaterialService", () => {
   });
 
   it("adds pasted text, renames it and removes both facts and SQLite projection", async () => {
+    // Verify that the operation adds pasted text, renames it and removes both facts and SQLite projection.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -265,7 +282,10 @@ describe("MaterialService", () => {
       await service.close();
     }
 
-    const database = await ProjectDatabase.open(project.root, TEST_DATABASE_OPTIONS);
+    const database = await ProjectDatabase.open(project.root, {
+      ...TEST_DATABASE_OPTIONS,
+      projectId: project.manifest.id,
+    });
     try {
       expect(new MaterialRepository(database).get(materialId)).toBeNull();
       expect(
@@ -292,6 +312,7 @@ describe("MaterialService", () => {
   });
 
   it("rebuilds a missing SQLite projection from metadata files", async () => {
+    // Verify that the operation rebuilds a missing SQLite projection from metadata files.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -300,7 +321,10 @@ describe("MaterialService", () => {
     const added = await service.addText("用于重建投影的资料。", { title: "投影测试" });
     await service.close();
 
-    const database = await ProjectDatabase.open(project.root, TEST_DATABASE_OPTIONS);
+    const database = await ProjectDatabase.open(project.root, {
+      ...TEST_DATABASE_OPTIONS,
+      projectId: project.manifest.id,
+    });
     await new MaterialRepository(database).remove(added.source.id);
     expect(new MaterialRepository(database).get(added.source.id)).toBeNull();
     await database.close();
@@ -314,6 +338,10 @@ describe("MaterialService", () => {
   });
 
   it("rebuilds chunks and FTS without changing unchanged public chunk IDs", async () => {
+    // Verify that the operation rebuilds chunks and FTS without changing unchanged public chunk IDs.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -344,6 +372,7 @@ describe("MaterialService", () => {
   });
 
   it("marks an index stale when the tokenizer revision changes", async () => {
+    // Verify that the operation marks an index stale when the tokenizer revision changes.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -368,6 +397,10 @@ describe("MaterialService", () => {
   });
 
   it("embeds ready chunks by primary language and skips valid vectors on retry", async () => {
+    // Verify that the operation embeds ready chunks by primary language and skips valid vectors on retry.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -410,6 +443,10 @@ describe("MaterialService", () => {
   });
 
   it("reuses valid embeddings after closing and reopening the project", async () => {
+    // Verify that the operation reuses valid embeddings after closing and reopening the project.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -443,6 +480,10 @@ describe("MaterialService", () => {
   });
 
   it("keeps FTS available when embedding inference fails", async () => {
+    // Verify that the operation keeps FTS available when embedding inference fails.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -482,6 +523,10 @@ describe("MaterialService", () => {
   });
 
   it("keeps successful model batches and retries only the failed model", async () => {
+    // Verify that the operation keeps successful model batches and retries only the failed model.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -529,6 +574,10 @@ describe("MaterialService", () => {
   });
 
   it("searches Chinese and English embeddings with their configured models", async () => {
+    // Verify that the operation searches Chinese and English embeddings with their configured models.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -596,6 +645,10 @@ describe("MaterialService", () => {
   });
 
   it("combines exact, FTS, and vector retrieval into an in-memory context", async () => {
+    // Verify that the operation combines exact, FTS, and vector retrieval into an in-memory context.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -639,6 +692,10 @@ describe("MaterialService", () => {
   });
 
   it("rejects binary content even when its extension claims to be plain text", async () => {
+    // Verify that the operation rejects binary content even when its extension claims to be plain text.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -664,6 +721,10 @@ describe("MaterialService", () => {
   });
 
   it("keeps identical materials isolated between projects", async () => {
+    // Verify that the operation keeps identical materials isolated between projects.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const projectA = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "a.cleo"),

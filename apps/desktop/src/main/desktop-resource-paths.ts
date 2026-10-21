@@ -11,3 +11,9 @@ export function resolveDesktopDefaultConfigPath(context: DesktopResourcePathCont
     ? path.join(context.resourcesPath, "config", "software-default.yaml")
     : path.join(context.appPath, "resources", "config", "software-default.yaml");
 }
+
+export function resolveDesktopSystemInstructionPath(context: DesktopResourcePathContext): string {
+  return context.isPackaged
+    ? path.join(context.resourcesPath, "system.md")
+    : path.join(context.appPath, "resources", "system.md");
+}

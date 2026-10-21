@@ -151,6 +151,19 @@ export class MaterialService {
     }
   }
 
+  static async validateFacts(project: OpenProject, options: MaterialServiceOptions): Promise<void> {
+    // Validate portable metadata and report orphaned files before creating derived storage.
+    const sources = await readMaterialMetadataSources(
+      project.root,
+      project.manifest.id,
+      options.maxImportBytes,
+    );
+    await validateMaterialFiles(
+      project.root,
+      new Set(sources.map((source) => source.relativePath)),
+    );
+  }
+
   async importMaterial(
     filePath: string,
     signal?: AbortSignal,
@@ -194,6 +207,13 @@ export class MaterialService {
       return { imported, embeddingFailure };
     } catch (error) {
       const failure = asAppError(error);
+      if (
+        failure.code === "MATERIAL_NOT_INDEXED" &&
+        typeof failure.details?.sourceId === "string"
+      ) {
+        persistedSourceId = failure.details.sourceId;
+        createdMaterial = true;
+      }
       this.importHistory.fail(taskId, {
         code: failure.code,
         message: failure.message,
@@ -548,10 +568,10 @@ export class MaterialService {
     options: { projectionSynchronized: boolean; onStage?: (stage: MaterialImportStage) => void },
   ): Promise<MaterialImportResult> {
     // Persist one new material and refresh its rebuildable projections from the decoded text.
+    // 4. Commit portable metadata before updating rebuildable projections.
     // 1. Synchronize the projection unless the caller has just done it for this import.
     // 2. Reject duplicate titles and return the existing material for duplicate content.
     // 3. Parse, detect languages, and split the text into chunks.
-    // 4. Write fact sources and derived projections, rolling every written file back on failure.
     assertMaterialContent(content, this.maxImportBytes);
     if (!options.projectionSynchronized) {
       options.onStage?.("sync");
@@ -607,23 +627,25 @@ export class MaterialService {
     });
     const metadataPath = await this.resolveMetadataPath(id);
     const derivedDocumentPath = await this.resolveDerivedDocumentPath(id);
-    const derivedChunksPath = await this.resolveDerivedChunksPath(id);
 
     await writeFileAtomic(sourcePath.absolutePath, content);
     try {
       await writeJsonAtomic(metadataPath.absolutePath, source);
+    } catch (error) {
+      await rm(sourcePath.absolutePath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+    try {
       await writeFileAtomic(derivedDocumentPath.absolutePath, `${parsedDocument.cdmXml}\n`);
       await this.repository.upsert(source);
       await this.indexer.replace(source, parsedDocument, chunkedDocument);
-      return { source, created: true, inputEncoding: input.inputEncoding };
     } catch (error) {
-      await rm(sourcePath.absolutePath, { force: true }).catch(() => undefined);
-      await rm(metadataPath.absolutePath, { force: true }).catch(() => undefined);
-      await rm(derivedDocumentPath.absolutePath, { force: true }).catch(() => undefined);
-      await rm(derivedChunksPath.absolutePath, { force: true }).catch(() => undefined);
-      await this.repository.remove(id).catch(() => undefined);
-      throw error;
+      throw new AppError("MATERIAL_NOT_INDEXED", "资料已保存，但索引失败。可重建索引后继续使用。", {
+        cause: error,
+        details: { sourceId: source.id },
+      });
     }
+    return { source, created: true, inputEncoding: input.inputEncoding };
   }
 
   private async synchronizeProjection(): Promise<void> {
@@ -752,4 +774,23 @@ function languageWarning(
   const target = sourceLanguages[0] === "en" ? "英文" : "中文";
   const query = sourceLanguages[0] === "en" ? "英文 query" : "中文 query";
   return `资料是${target}的，请使用${query} 重新搜索。`;
+}
+
+async function validateMaterialFiles(
+  root: string,
+  knownPaths: Set<string>,
+  directory = "materials",
+): Promise<void> {
+  // Report orphaned material files without deleting or importing them automatically.
+  const resolved = await resolveInsideProject(root, directory);
+  for (const entry of await readdir(resolved.absolutePath, { withFileTypes: true })) {
+    const relative = `${directory}/${entry.name}`;
+    await resolveInsideProject(root, relative);
+    if (entry.isDirectory()) await validateMaterialFiles(root, knownPaths, relative);
+    else if (!knownPaths.has(relative))
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "资料目录存在缺少元数据的文件，请检查中断的导入并手动处理。",
+      );
+  }
 }

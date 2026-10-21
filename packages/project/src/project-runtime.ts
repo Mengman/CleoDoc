@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { AppError } from "../../contracts/src/index.js";
+import { ProjectInstructions } from "./project-instructions.js";
 import { DocumentService } from "./document-service.js";
 import type { MaterialService } from "./material-service.js";
 import type { OpenProject, ProjectStorage } from "./project-service.js";
@@ -27,6 +28,7 @@ export class ProjectRuntime<
 > {
   private hostServices: TServices | undefined;
   readonly documents: DocumentService;
+  readonly instructions: ProjectInstructions;
   private readonly controller = new AbortController();
   private readonly tasks = new Map<string, Promise<unknown>>();
   private closing: Promise<void> | undefined;
@@ -35,7 +37,9 @@ export class ProjectRuntime<
     readonly project: OpenProject,
     readonly database: TStorage,
     readonly materials: MaterialService,
+    private readonly writeLock: { close(): Promise<void> },
   ) {
+    this.instructions = new ProjectInstructions(project.root);
     this.documents = new DocumentService(project.root);
   }
 
@@ -103,7 +107,15 @@ export class ProjectRuntime<
       try {
         await this.materials.close();
       } finally {
-        await this.database.close();
+        try {
+          await this.instructions.close();
+        } finally {
+          try {
+            await this.database.close();
+          } finally {
+            await this.writeLock.close();
+          }
+        }
       }
     }
   }

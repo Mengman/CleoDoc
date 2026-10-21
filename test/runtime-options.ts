@@ -1,4 +1,8 @@
-import { ProjectDatabase } from "../packages/database/src/index.js";
+import {
+  acquireProjectWriteLock,
+  recoverProjectDatabase,
+  ProjectDatabase,
+} from "../packages/database/src/index.js";
 import { createMaterialCapabilities } from "../packages/material/src/material-capabilities.js";
 import type {
   MaterialEmbeddingModel,
@@ -7,9 +11,10 @@ import type {
 } from "../packages/material/src/material-types.js";
 import { MaterialService, ProjectService } from "../packages/project/src/index.js";
 
-export const TEST_DATABASE_OPTIONS = { busyTimeoutMs: 5_000 } as const;
-export const TEST_OPEN_DATABASE = (root: string) =>
-  ProjectDatabase.open(root, TEST_DATABASE_OPTIONS);
+export const TEST_PROJECT_ID = "00000000-0000-4000-8000-000000000001";
+export const TEST_DATABASE_OPTIONS = { busyTimeoutMs: 5_000, projectId: TEST_PROJECT_ID } as const;
+export const TEST_OPEN_DATABASE = (root: string, projectId: string = TEST_PROJECT_ID) =>
+  ProjectDatabase.open(root, { ...TEST_DATABASE_OPTIONS, projectId });
 
 export async function openTestMaterialService(
   root: string,
@@ -17,7 +22,7 @@ export async function openTestMaterialService(
 ): Promise<MaterialService> {
   // Assemble existing integration fixtures with explicit database ownership.
   const project = await ProjectService.readProject(root);
-  const database = await TEST_OPEN_DATABASE(project.root);
+  const database = await TEST_OPEN_DATABASE(project.root, project.manifest.id);
   const capabilities = createMaterialCapabilities(project, database, options);
   return MaterialService.open(project, options, {
     ...capabilities,
@@ -131,6 +136,9 @@ export const TEST_MATERIAL_OPTIONS = createTestMaterialOptions();
 
 export const TEST_PROJECT_OPTIONS = {
   openDatabase: TEST_OPEN_DATABASE,
+  acquireWriteLock: acquireProjectWriteLock,
+  recoverDatabase: (root: string, projectId: string) =>
+    recoverProjectDatabase(root, projectId, TEST_DATABASE_OPTIONS.busyTimeoutMs),
   materials: TEST_MATERIAL_OPTIONS,
   createMaterialCapabilities: (
     project: { root: string; manifest: { id: string } },

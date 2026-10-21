@@ -20,12 +20,25 @@ afterEach(async () => {
 });
 
 describe("MaterialContextRepository", () => {
+  // Verify that the operation MaterialContextRepository.
+  // 1. Prepare isolated fixtures for the stated behavior.
+  // 2. Exercise the public operation or the controlled failure.
+  // 3. Check visible results and release owned resources.
   it("reads bounded neighboring chunks in source order and always includes the target", async () => {
+    // Verify that the operation reads bounded neighboring chunks in source order and always includes the target.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const database = await createDatabase();
     try {
-      const chunks = await seedSource(database, "project-1", "source-1", "资料一");
+      const chunks = await seedSource(
+        database,
+        "00000000-0000-4000-8000-000000000001",
+        "source-1",
+        "资料一",
+      );
       const result = new MaterialContextRepository(database).read(
-        "project-1",
+        "00000000-0000-4000-8000-000000000001",
         "source-1",
         chunks[1]!.chunkId,
         1,
@@ -40,7 +53,7 @@ describe("MaterialContextRepository", () => {
       });
       expect(
         new MaterialContextRepository(database).read(
-          "project-1",
+          "00000000-0000-4000-8000-000000000001",
           "source-1",
           chunks[1]!.chunkId,
           0,
@@ -53,18 +66,38 @@ describe("MaterialContextRepository", () => {
   });
 
   it("does not reveal chunks from another project and detects a source mismatch", async () => {
+    // Verify that the operation does not reveal chunks from another project and detects a source mismatch.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or a controlled failure.
+    // 3. Check the observable result and release resources.
     const database = await createDatabase();
     try {
-      const first = await seedSource(database, "project-1", "source-1", "资料一");
-      const second = await seedSource(database, "project-1", "source-2", "资料二");
+      const first = await seedSource(
+        database,
+        "00000000-0000-4000-8000-000000000001",
+        "source-1",
+        "资料一",
+      );
+      const second = await seedSource(
+        database,
+        "00000000-0000-4000-8000-000000000001",
+        "source-2",
+        "资料二",
+      );
       const repository = new MaterialContextRepository(database);
 
       expect(() => repository.read("project-2", "source-1", first[0]!.chunkId, 0, 0)).toThrow(
-        expect.objectContaining({ code: "MATERIAL_NOT_FOUND" }),
+        expect.objectContaining({ code: "VALIDATION_ERROR" }),
       );
-      expect(() => repository.read("project-1", "source-1", second[0]!.chunkId, 0, 0)).toThrow(
-        expect.objectContaining({ code: "CHUNK_SOURCE_MISMATCH" }),
-      );
+      expect(() =>
+        repository.read(
+          "00000000-0000-4000-8000-000000000001",
+          "source-1",
+          second[0]!.chunkId,
+          0,
+          0,
+        ),
+      ).toThrow(expect.objectContaining({ code: "CHUNK_SOURCE_MISMATCH" }));
     } finally {
       await database.close();
     }
@@ -83,17 +116,23 @@ async function seedSource(
   sourceId: string,
   title: string,
 ) {
+  // Prepare or inspect the isolated fixture state.
+  // 1. Validate the scoped inputs and current state.
+  // 2. Execute the requested operation using its existing owner.
+  // 3. Return the result or propagate the stable application error.
   const now = "2026-01-01T00:00:00.000Z";
+  database.assertProject(projectId);
   const sourceHash = sourceId.padEnd(64, "0").slice(0, 64);
   await database.write((sqlite) => {
+    // Prepare or inspect the isolated fixture state.
     sqlite
       .prepare(
-        `INSERT INTO sources
-         (id, project_id, source_type, origin, format, title, languages_json,
+        `INSERT INTO material_sources
+         (id, origin, format, title, languages_json,
           relative_path, content_hash, size, created_at, updated_at)
-         VALUES (?, ?, 'material', 'paste', 'text', ?, '["zh"]', ?, ?, 100, ?, ?)`,
+         VALUES (?, 'paste', 'text', ?, '["zh"]', ?, ?, 100, ?, ?)`,
       )
-      .run(sourceId, projectId, title, `materials/${sourceId}.txt`, sourceHash, now, now);
+      .run(sourceId, title, `materials/${sourceId}.txt`, sourceHash, now, now);
   });
   return await new MaterialChunkRepository(database).replaceForSource({
     sourceId,

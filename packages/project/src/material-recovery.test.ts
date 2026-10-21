@@ -20,7 +20,12 @@ afterEach(async () => {
 });
 
 describe("MaterialService projection recovery", () => {
+  // Verify that the operation MaterialService projection recovery.
+  // 1. Prepare isolated fixtures for the stated behavior.
+  // 2. Exercise the public operation or the controlled failure.
+  // 3. Check visible results and release owned resources.
   it("restores imported-file projections from metadata after the database is rebuilt", async () => {
+    // Verify that the operation restores imported-file projections from metadata after the database is rebuilt.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -46,6 +51,10 @@ describe("MaterialService projection recovery", () => {
   });
 
   it("calibrates swapped projection titles without deleting existing chunks", async () => {
+    // Verify that the operation calibrates swapped projection titles without deleting existing chunks.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -59,7 +68,10 @@ describe("MaterialService projection recovery", () => {
     });
     await initial.close();
 
-    const database = await ProjectDatabase.open(project.root, TEST_DATABASE_OPTIONS);
+    const database = await ProjectDatabase.open(project.root, {
+      ...TEST_DATABASE_OPTIONS,
+      projectId: project.manifest.id,
+    });
     const chunkCount = database.read(
       (sqlite) =>
         (
@@ -69,12 +81,15 @@ describe("MaterialService projection recovery", () => {
         ).count,
     );
     await database.transaction((sqlite) => {
-      sqlite.prepare("UPDATE sources SET title = ? WHERE id = ?").run("temporary", alpha.source.id);
+      // Prepare or inspect the isolated fixture state.
       sqlite
-        .prepare("UPDATE sources SET title = ? WHERE id = ?")
+        .prepare("UPDATE material_sources SET title = ? WHERE id = ?")
+        .run("temporary", alpha.source.id);
+      sqlite
+        .prepare("UPDATE material_sources SET title = ? WHERE id = ?")
         .run(alpha.source.title, beta.source.id);
       sqlite
-        .prepare("UPDATE sources SET title = ? WHERE id = ?")
+        .prepare("UPDATE material_sources SET title = ? WHERE id = ?")
         .run(beta.source.title, alpha.source.id);
     });
     await database.close();
@@ -84,7 +99,10 @@ describe("MaterialService projection recovery", () => {
       const sources = await calibrated.list();
       expect(sources.find((source) => source.id === alpha.source.id)?.title).toBe("Alpha Notes");
       expect(sources.find((source) => source.id === beta.source.id)?.title).toBe("Beta Notes");
-      const reopenedDatabase = await ProjectDatabase.open(project.root, TEST_DATABASE_OPTIONS);
+      const reopenedDatabase = await ProjectDatabase.open(project.root, {
+        ...TEST_DATABASE_OPTIONS,
+        projectId: project.manifest.id,
+      });
       try {
         expect(
           reopenedDatabase.read(

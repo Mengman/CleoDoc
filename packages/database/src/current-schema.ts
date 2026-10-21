@@ -1,10 +1,10 @@
-export const CURRENT_SCHEMA_VERSION = 12 as const;
+export const CURRENT_SCHEMA_VERSION = 1 as const;
 
 export const MATERIAL_INDEX_SCHEMA_SQL = `
   CREATE TABLE material_chunks (
     chunk_rowid INTEGER PRIMARY KEY,
     chunk_id TEXT NOT NULL UNIQUE,
-    source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    source_id TEXT NOT NULL REFERENCES material_sources(id) ON DELETE CASCADE,
     ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
     content TEXT NOT NULL CHECK (length(content) > 0),
     content_hash TEXT NOT NULL,
@@ -69,36 +69,28 @@ export const MATERIAL_INDEX_SCHEMA_SQL = `
     ON chunk_embeddings(chunk_rowid);
 `;
 
-/**
- * Complete schema for a newly-created CleoDoc project database.
- *
- * This is intentionally a baseline, not a replay of historical migrations. Existing
- * databases that already record the current schema version use their schema unchanged.
- */
 export const CURRENT_SCHEMA_SQL = `
-  CREATE TABLE conversations (
-    id TEXT PRIMARY KEY,
+  CREATE TABLE database_meta (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    format TEXT NOT NULL CHECK (format = 'cleodoc-project-db'),
+    schema_version INTEGER NOT NULL,
     project_id TEXT NOT NULL,
-    title TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    created_at TEXT NOT NULL
   );
-
-  CREATE TABLE sources (
+  CREATE TABLE material_sources (
     id TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL,
-    source_type TEXT NOT NULL CHECK (source_type IN ('material')),
     origin TEXT NOT NULL CHECK (origin IN ('file', 'paste')),
     format TEXT NOT NULL CHECK (format IN ('text', 'markdown')),
-    title TEXT NOT NULL,
+    title TEXT NOT NULL UNIQUE CHECK (length(trim(title)) > 0),
     original_file_name TEXT,
-    languages_json TEXT NOT NULL DEFAULT '["zh"]',
+    languages_json TEXT NOT NULL CHECK (json_valid(languages_json)),
     relative_path TEXT NOT NULL UNIQUE,
     content_hash TEXT NOT NULL UNIQUE,
     size INTEGER NOT NULL CHECK (size >= 0),
     parser_version TEXT,
     chunker_version TEXT,
-    chunking_config_json TEXT,
+    chunking_config_json TEXT CHECK (chunking_config_json IS NULL OR
+      (json_valid(chunking_config_json) AND json_type(chunking_config_json) = 'object')),
     index_status TEXT NOT NULL DEFAULT 'pending'
       CHECK (index_status IN ('pending', 'ready', 'stale', 'failed')),
     index_error_code TEXT,
@@ -106,143 +98,6 @@ export const CURRENT_SCHEMA_SQL = `
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
-
-  CREATE INDEX sources_project_updated
-    ON sources(project_id, updated_at DESC);
-  CREATE INDEX sources_project_content_hash
-    ON sources(project_id, content_hash);
-  CREATE UNIQUE INDEX sources_title_unique
-    ON sources(title);
-
+  CREATE INDEX material_sources_updated ON material_sources(updated_at DESC);
   ${MATERIAL_INDEX_SCHEMA_SQL}
-
-  CREATE TABLE conversation_sessions (
-    id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    ordinal INTEGER NOT NULL CHECK (ordinal > 0),
-    status TEXT NOT NULL CHECK (status IN ('active', 'compacting', 'closed')),
-    trigger TEXT NOT NULL CHECK (trigger IN ('conversation_started', 'automatic', 'manual')),
-    system_prompt_snapshot TEXT NOT NULL,
-    inherited_compaction_job_id TEXT REFERENCES compaction_jobs(id) ON DELETE SET NULL,
-    estimated_input_tokens INTEGER NOT NULL DEFAULT 0,
-    actual_input_tokens INTEGER,
-    compaction_required INTEGER NOT NULL DEFAULT 0 CHECK (compaction_required IN (0, 1)),
-    started_at TEXT NOT NULL,
-    closed_at TEXT,
-    UNIQUE (conversation_id, ordinal)
-  );
-
-  CREATE UNIQUE INDEX conversation_sessions_one_active
-    ON conversation_sessions(conversation_id)
-    WHERE status IN ('active', 'compacting');
-
-  CREATE TABLE compaction_jobs (
-    id TEXT PRIMARY KEY,
-    source_session_id TEXT NOT NULL REFERENCES conversation_sessions(id) ON DELETE CASCADE,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'validating', 'completed', 'failed', 'cancelled')),
-    trigger TEXT NOT NULL,
-    prompt_version TEXT NOT NULL,
-    first_message_id TEXT NOT NULL,
-    last_message_id TEXT NOT NULL,
-    orchestration_config_json TEXT NOT NULL,
-    summary TEXT,
-    error_code TEXT,
-    created_at TEXT NOT NULL,
-    completed_at TEXT,
-    CHECK (
-      (status = 'completed' AND summary IS NOT NULL) OR
-      (status <> 'completed' AND summary IS NULL)
-    )
-  );
-
-  CREATE UNIQUE INDEX compaction_jobs_one_active_per_session
-    ON compaction_jobs(source_session_id)
-    WHERE status IN ('pending', 'running', 'validating');
-  CREATE UNIQUE INDEX compaction_jobs_one_completed_per_session
-    ON compaction_jobs(source_session_id)
-    WHERE status = 'completed';
-
-  CREATE TABLE model_calls (
-    id TEXT PRIMARY KEY,
-    provider_id TEXT NOT NULL,
-    model TEXT NOT NULL,
-    request_options_json TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'cancelled', 'failed')),
-    finish_reason TEXT,
-    error_code TEXT,
-    prompt_tokens INTEGER CHECK (prompt_tokens IS NULL OR prompt_tokens >= 0),
-    completion_tokens INTEGER CHECK (completion_tokens IS NULL OR completion_tokens >= 0),
-    reasoning_tokens INTEGER CHECK (reasoning_tokens IS NULL OR reasoning_tokens >= 0),
-    total_tokens INTEGER CHECK (total_tokens IS NULL OR total_tokens >= 0),
-    created_at TEXT NOT NULL,
-    completed_at TEXT
-  );
-
-  CREATE TABLE compaction_job_model_call_mapping (
-    compaction_job_id TEXT NOT NULL REFERENCES compaction_jobs(id) ON DELETE CASCADE,
-    model_call_id TEXT NOT NULL UNIQUE REFERENCES model_calls(id) ON DELETE CASCADE,
-    ordinal INTEGER NOT NULL CHECK (ordinal > 0),
-    phase TEXT NOT NULL CHECK (phase IN ('primary', 'segment', 'reduce')),
-    segment_index INTEGER CHECK (segment_index IS NULL OR segment_index >= 0),
-    PRIMARY KEY (compaction_job_id, model_call_id),
-    UNIQUE (compaction_job_id, ordinal)
-  );
-
-  CREATE TABLE messages (
-    message_rowid INTEGER PRIMARY KEY,
-    id TEXT NOT NULL UNIQUE,
-    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    sequence INTEGER NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('system', 'user', 'assistant', 'tool')),
-    content TEXT NOT NULL,
-    reasoning_content TEXT,
-    name TEXT,
-    tool_call_id TEXT,
-    tool_calls_json TEXT,
-    created_at TEXT NOT NULL,
-    session_id TEXT NOT NULL REFERENCES conversation_sessions(id) ON DELETE CASCADE,
-    model_call_id TEXT UNIQUE REFERENCES model_calls(id),
-    UNIQUE (conversation_id, sequence)
-  );
-
-  CREATE INDEX messages_session_sequence ON messages(session_id, sequence);
-  CREATE INDEX messages_conversation_rowid ON messages(conversation_id, message_rowid);
-
-  CREATE VIEW searchable_conversation_messages AS
-  SELECT message_rowid, content
-  FROM messages
-  WHERE role IN ('user', 'assistant');
-
-  CREATE VIRTUAL TABLE conversation_message_fts USING fts5(
-    content,
-    content='searchable_conversation_messages',
-    content_rowid='message_rowid',
-    tokenize='trigram'
-  );
-
-  CREATE TRIGGER conversation_message_fts_insert AFTER INSERT ON messages
-  WHEN new.role IN ('user', 'assistant')
-  BEGIN
-    INSERT INTO conversation_message_fts(rowid, content)
-    VALUES (new.message_rowid, new.content);
-  END;
-
-  CREATE TRIGGER conversation_message_fts_delete AFTER DELETE ON messages
-  WHEN old.role IN ('user', 'assistant')
-  BEGIN
-    INSERT INTO conversation_message_fts(conversation_message_fts, rowid, content)
-    VALUES ('delete', old.message_rowid, old.content);
-  END;
-
-  CREATE TRIGGER messages_immutable_update BEFORE UPDATE ON messages
-  BEGIN
-    SELECT RAISE(ABORT, 'messages are immutable');
-  END;
-
-  CREATE TABLE project_instruction_revisions (
-    revision INTEGER PRIMARY KEY AUTOINCREMENT,
-    content TEXT NOT NULL,
-    content_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );
 `;

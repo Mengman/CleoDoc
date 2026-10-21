@@ -35,6 +35,10 @@ export interface EmbeddingBenchmarkOptions {
 }
 
 export async function runEmbeddingBenchmark(options: EmbeddingBenchmarkOptions): Promise<void> {
+  // Measure deterministic embedding and retrieval behavior.
+  // 1. Prepare the configured runtime and fixed corpus.
+  // 2. Embed documents and queries, then populate the local index.
+  // 3. Collect retrieval timings and write the benchmark report.
   const corpus = corpusFor(options.definition.language);
   const temporaryRoot = await mkdtemp(path.join(tmpdir(), "cleodoc-embedding-benchmark-"));
   let runtime: NodeLlamaCppEmbeddingRuntime | undefined;
@@ -79,8 +83,9 @@ export async function runEmbeddingBenchmark(options: EmbeddingBenchmarkOptions):
 
     database = await ProjectDatabase.open(temporaryRoot, {
       busyTimeoutMs: options.databaseBusyTimeoutMs,
+      projectId: "00000000-0000-4000-8000-000000000001",
     });
-    const projectId = "embedding-benchmark";
+    const projectId = "00000000-0000-4000-8000-000000000001";
     await seedBenchmarkIndex(
       database,
       projectId,
@@ -233,6 +238,10 @@ interface BenchmarkReport {
 }
 
 function writeReport(options: EmbeddingBenchmarkOptions, report: BenchmarkReport): void {
+  // Write the benchmark results for inspection.
+  // 1. Build the environment and measurement summary.
+  // 2. Create the report directory and serialize the results.
+  // 3. Return the report location.
   const documentStats = summarizeDurations(report.documentDurations);
   const queryStats = summarizeDurations(report.queryEmbeddingDurations);
   const searchStats = summarizeDurations(report.searchDurations);
@@ -283,6 +292,10 @@ async function seedBenchmarkIndex(
   results: ReadonlyMap<string, EmbeddingResult>,
   copiesPerDocument: number,
 ): Promise<void> {
+  // Populate the benchmark material and vector index.
+  // 1. Insert source metadata for each fixed document.
+  // 2. Create deterministic chunks for each source.
+  // 3. Store the generated vectors under the configured model identity.
   const chunks = new MaterialChunkRepository(database);
   const embeddings = new ChunkEmbeddingRepository(database);
   const now = new Date().toISOString();
@@ -290,12 +303,13 @@ async function seedBenchmarkIndex(
     const contentHash = sha256(document.content);
     const sourceSize = Buffer.byteLength(document.content, "utf8");
     await database.write((sqlite) => {
+      // Populate the benchmark material and vector index.
       sqlite
         .prepare(
-          `INSERT INTO sources
-           (id, project_id, source_type, origin, format, title, languages_json,
+          `INSERT INTO material_sources
+           (id, origin, format, title, languages_json,
             relative_path, content_hash, size, created_at, updated_at)
-           VALUES (?, ?, 'material', 'paste', 'text', ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, 'paste', 'text', ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           document.key,
@@ -350,6 +364,7 @@ function requireResult(
 }
 
 function firstHitPerSource<T>(hits: readonly T[], getSourceId: (hit: T) => string): T[] {
+  // Keep the first retrieval hit for each material.
   const seen = new Set<string>();
   return hits.filter((hit) => {
     const sourceId = getSourceId(hit);
@@ -364,6 +379,7 @@ function summarizeDurations(values: readonly number[]): {
   p50: number;
   p95: number;
 } {
+  // Calculate duration statistics for the measured samples.
   const sorted = [...values].sort((left, right) => left - right);
   return {
     average: sum(sorted) / sorted.length,

@@ -75,6 +75,7 @@ export const softwareConfigSchema = z
       .strict(),
     agent: z
       .object({
+        systemInstructionFile: z.string().trim().min(1).nullable(),
         maxToolRounds: positiveInteger,
         compaction: z
           .object({
@@ -126,6 +127,10 @@ export const softwareConfigSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    // Validate and apply the scoped configuration or lifecycle operation.
+    // 1. Validate the scoped inputs and current state.
+    // 2. Execute the requested operation using its existing owner.
+    // 3. Return the result or propagate the stable application error.
     if (value.context.softCompactionRatio >= value.context.hardCompactionRatio) {
       context.addIssue({
         code: "custom",

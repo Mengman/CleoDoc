@@ -2,7 +2,7 @@
 
 > 本文记录旧自研 Tool 基线，不再作为目标 Runtime 设计。已通过的架构使用集中 `agent-tools` 接入 pi 内置工具与 CleoDoc 工具，复用 pi 原生执行；项目工具走 project 用例，独立 Web 工具调用网络能力。具体装配、审批与提交规则见[工具与授权](./PI_AGENT_MIGRATION_DESIGN.md#6-工具与授权)。现有规则按业务语义保留，不要求兼容旧工具名称、数量或接口。
 
-> 权限迁移已简化：工具提供授权标记、消息模板和 getAuthKey。模板用实际参数生成请求，getAuthKey 自行决定缓存范围，不从模板推导；项目公共隔离下按工具名＋键匹配总是允许，持续至程序退出。目录检查独立于授权扩展，三选一保留。见[工具授权设计](./PI_AGENT_MIGRATION_DESIGN.md#6-工具与授权)，流程已确认、代码未实施；下文仅记录旧源码行为。
+> 权限迁移已简化：工具提供授权标记、消息模板和 getAuthKey。模板用实际参数生成请求，getAuthKey 自行决定缓存范围，不从模板推导；项目公共隔离下按工具名＋键匹配总是允许，持续至程序退出。目录检查独立于授权扩展，三选一保留。见[工具授权设计](./PI_AGENT_MIGRATION_DESIGN.md#6-工具与授权)，流程已确认、代码未实施；下文仅作旧设计历史参考；M2 已移除旧源码，不能作为现行接口。
 
 > v0.1 基线：公共 Tool 契约、ProjectToolCatalog、Conversation 级 Runtime 和下列 11 个业务 Tool
 >
@@ -267,20 +267,20 @@ Tool 可以长期持有稳定的基础设施依赖，例如 `DocumentService`、
 
 目标设计包含 11 个业务 Tool，以及作为组合 Tool 暴露的 `ProjectToolCatalog`：
 
-| 类名 | Tool name | Exposure | Approval | 状态 |
-|---|---|---|---|---|
-| `ListProjectDocumentsTool` | `list_project_documents` | `full` | `auto` | 已实现 |
-| `ReadProjectDocumentTool` | `read_project_document` | `full` | `auto` | 已实现 |
-| `WriteProjectDocumentTool` | `write_project_document` | `full` | `ask` | 已实现 |
-| `ReadProjectInstructionsTool` | `read_project_instructions` | `catalog` | `auto` | 已实现 |
-| `AppendProjectInstructionsTool` | `append_project_instructions` | `catalog` | `ask` | 已实现 |
-| `SetProjectInstructionsTool` | `set_project_instructions` | `catalog` | `ask` | 已实现 |
-| `SearchConversationHistoryTool` | `search_conversation_history` | `catalog` | `auto` | 已实现 |
-| `ReadConversationMessageTool` | `read_conversation_message` | `catalog` | `auto` | 已实现 |
-| `SearchMaterialTool` | `search_materials` | `full` | `auto` | v2 已实现 |
-| `ListMaterialsTool` | `list_materials` | `full` | `auto` | v2 已实现 |
-| `ReadMaterialContextTool` | `read_material_context` | `catalog` | `auto` | v2 已实现 |
-| `ProjectToolCatalog` | `project_tool_catalog` | `full` | `auto` | 已实现 |
+| 类名                            | Tool name                     | Exposure  | Approval | 状态      |
+| ------------------------------- | ----------------------------- | --------- | -------- | --------- |
+| `ListProjectDocumentsTool`      | `list_project_documents`      | `full`    | `auto`   | 已实现    |
+| `ReadProjectDocumentTool`       | `read_project_document`       | `full`    | `auto`   | 已实现    |
+| `WriteProjectDocumentTool`      | `write_project_document`      | `full`    | `ask`    | 已实现    |
+| `ReadProjectInstructionsTool`   | `read_project_instructions`   | `catalog` | `auto`   | 已实现    |
+| `AppendProjectInstructionsTool` | `append_project_instructions` | `catalog` | `ask`    | 已实现    |
+| `SetProjectInstructionsTool`    | `set_project_instructions`    | `catalog` | `ask`    | 已实现    |
+| `SearchConversationHistoryTool` | `search_conversation_history` | `catalog` | `auto`   | 已实现    |
+| `ReadConversationMessageTool`   | `read_conversation_message`   | `catalog` | `auto`   | 已实现    |
+| `SearchMaterialTool`            | `search_materials`            | `full`    | `auto`   | v2 已实现 |
+| `ListMaterialsTool`             | `list_materials`              | `full`    | `auto`   | v2 已实现 |
+| `ReadMaterialContextTool`       | `read_material_context`       | `catalog` | `auto`   | v2 已实现 |
+| `ProjectToolCatalog`            | `project_tool_catalog`        | `full`    | `auto`   | 已实现    |
 
 `write_draft` 尚未成为已实现的 LLM Tool，不计入本清单。三个 RAG Tool 已接入 `ProjectToolCatalog`、Conversation 级 Runtime 和 Tool Loop。
 
@@ -311,12 +311,12 @@ Input：无参数（`{}`）。
 
 Output Schema 字段：
 
-| 路径 | 类型 | 说明 |
-|---|---|---|
-| `documents` | Array | 文档列表 |
-| `documents[].path` | string | manuscript 下的项目相对路径 |
-| `documents[].size` | nonnegative integer | UTF-8 文件字节数 |
-| `documents[].updatedAt` | datetime string | 文件最后更新时间 |
+| 路径                    | 类型                | 说明                        |
+| ----------------------- | ------------------- | --------------------------- |
+| `documents`             | Array               | 文档列表                    |
+| `documents[].path`      | string              | manuscript 下的项目相对路径 |
+| `documents[].size`      | nonnegative integer | UTF-8 文件字节数            |
+| `documents[].updatedAt` | datetime string     | 文件最后更新时间            |
 
 成功输出示例：
 
@@ -346,11 +346,11 @@ Output Schema 字段：
 
 Input Schema 字段：
 
-| 字段 | 类型 | 默认值/限制 |
-|---|---|---|
-| `document` | string | 必填；项目相对路径 |
-| `offset` | nonnegative integer | 默认 0 |
-| `maxCharacters` | integer | 默认 20,000；最大 50,000 |
+| 字段            | 类型                | 默认值/限制              |
+| --------------- | ------------------- | ------------------------ |
+| `document`      | string              | 必填；项目相对路径       |
+| `offset`        | nonnegative integer | 默认 0                   |
+| `maxCharacters` | integer             | 默认 20,000；最大 50,000 |
 
 输入示例：
 
@@ -364,14 +364,14 @@ Input Schema 字段：
 
 Output Schema 字段：
 
-| 路径 | 类型 | 说明 |
-|---|---|---|
-| `path` | string | 实际读取路径 |
-| `updatedAt` | datetime string | 当前文件更新时间 |
-| `offset` | nonnegative integer | 本段起点 |
-| `content` | string | 本段正文 |
-| `truncated` | boolean | 是否仍有未返回内容 |
-| `nextOffset` | integer 或 null | 下一段起点 |
+| 路径              | 类型                | 说明               |
+| ----------------- | ------------------- | ------------------ |
+| `path`            | string              | 实际读取路径       |
+| `updatedAt`       | datetime string     | 当前文件更新时间   |
+| `offset`          | nonnegative integer | 本段起点           |
+| `content`         | string              | 本段正文           |
+| `truncated`       | boolean             | 是否仍有未返回内容 |
+| `nextOffset`      | integer 或 null     | 下一段起点         |
 | `totalCharacters` | nonnegative integer | 当前完整文档字符数 |
 
 成功输出示例：
@@ -420,11 +420,11 @@ Output Schema 字段：
 
 Input Schema 字段：
 
-| 字段 | 类型 | 默认值/限制 |
-|---|---|---|
-| `path` | string | 必填；manuscript 下的 .md 相对路径 |
-| `content` | string | 必填；最多 500,000 字符 |
-| `overwrite` | boolean | 默认 false |
+| 字段        | 类型    | 默认值/限制                        |
+| ----------- | ------- | ---------------------------------- |
+| `path`      | string  | 必填；manuscript 下的 .md 相对路径 |
+| `content`   | string  | 必填；最多 500,000 字符            |
+| `overwrite` | boolean | 默认 false                         |
 
 输入示例：
 
@@ -438,12 +438,12 @@ Input Schema 字段：
 
 Output Schema 字段：
 
-| 路径 | 类型 | 说明 |
-|---|---|---|
-| `path` | string | 保存路径 |
-| `size` | nonnegative integer | UTF-8 文件字节数 |
-| `updatedAt` | datetime string | 保存完成时间 |
-| `created` | boolean | true 为新建，false 为覆盖 |
+| 路径        | 类型                | 说明                      |
+| ----------- | ------------------- | ------------------------- |
+| `path`      | string              | 保存路径                  |
+| `size`      | nonnegative integer | UTF-8 文件字节数          |
+| `updatedAt` | datetime string     | 保存完成时间              |
+| `created`   | boolean             | true 为新建，false 为覆盖 |
 
 成功输出示例：
 
@@ -486,10 +486,10 @@ Input：无参数（`{}`）。
 
 Output Schema：
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `content` | string | 当前完整项目指令；未设置时为空字符串 |
-| `updatedAt` | datetime string 或 null | 最近更新时间；未设置时为 null |
+| 字段        | 类型                    | 说明                                 |
+| ----------- | ----------------------- | ------------------------------------ |
+| `content`   | string                  | 当前完整项目指令；未设置时为空字符串 |
+| `updatedAt` | datetime string 或 null | 最近更新时间；未设置时为 null        |
 
 成功输出示例：
 
@@ -514,8 +514,8 @@ Output Schema：
 
 Input Schema：
 
-| 字段 | 类型 | 限制 |
-|---|---|---|
+| 字段   | 类型   | 限制                 |
+| ------ | ------ | -------------------- |
 | `text` | string | 必填；1～65,536 字符 |
 
 输入示例：
@@ -528,9 +528,9 @@ Input Schema：
 
 Output Schema：
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `updatedAt` | datetime string | 修改完成时间 |
+| 字段              | 类型                | 说明                 |
+| ----------------- | ------------------- | -------------------- |
+| `updatedAt`       | datetime string     | 修改完成时间         |
 | `totalCharacters` | nonnegative integer | 更新后项目指令字符数 |
 
 成功输出示例：
@@ -556,8 +556,8 @@ Output Schema：
 
 Input Schema：
 
-| 字段 | 类型 | 限制 |
-|---|---|---|
+| 字段      | 类型   | 限制                             |
+| --------- | ------ | -------------------------------- |
 | `content` | string | 必填；最多 65,536 字符；允许为空 |
 
 输入示例：
@@ -604,10 +604,10 @@ Output Schema 与追加 Tool 相同，只返回 `updatedAt` 和 `totalCharacters
 
 Input Schema：
 
-| 字段 | 类型 | 默认值/限制 |
-|---|---|---|
-| `query` | string | 必填；1～1,000 字符 |
-| `limit` | integer | 默认 5；1～10 |
+| 字段    | 类型    | 默认值/限制         |
+| ------- | ------- | ------------------- |
+| `query` | string  | 必填；1～1,000 字符 |
+| `limit` | integer | 默认 5；1～10       |
 
 输入示例：
 
@@ -620,13 +620,13 @@ Input Schema：
 
 Output Schema：
 
-| 路径 | 类型 | 说明 |
-|---|---|---|
-| `results` | Array | 按检索相关度排序的命中 |
-| `results[].messageId` | string | 供 `read_conversation_message` 使用的稳定消息引用 |
-| `results[].role` | `user` 或 `assistant` | 消息角色 |
-| `results[].createdAt` | datetime string | 消息时间 |
-| `results[].excerpt` | string | 包含命中位置的简短摘要 |
+| 路径                  | 类型                  | 说明                                              |
+| --------------------- | --------------------- | ------------------------------------------------- |
+| `results`             | Array                 | 按检索相关度排序的命中                            |
+| `results[].messageId` | string                | 供 `read_conversation_message` 使用的稳定消息引用 |
+| `results[].role`      | `user` 或 `assistant` | 消息角色                                          |
+| `results[].createdAt` | datetime string       | 消息时间                                          |
+| `results[].excerpt`   | string                | 包含命中位置的简短摘要                            |
 
 成功输出示例：
 
@@ -657,11 +657,11 @@ Output Schema：
 
 Input Schema：
 
-| 字段 | 类型 | 默认值/限制 |
-|---|---|---|
-| `messageId` | string | 必填；来自历史搜索结果 |
-| `offset` | nonnegative integer | 默认 0 |
-| `maxCharacters` | integer | 默认 10,000；最大 20,000 |
+| 字段            | 类型                | 默认值/限制              |
+| --------------- | ------------------- | ------------------------ |
+| `messageId`     | string              | 必填；来自历史搜索结果   |
+| `offset`        | nonnegative integer | 默认 0                   |
+| `maxCharacters` | integer             | 默认 10,000；最大 20,000 |
 
 输入示例：
 
@@ -675,16 +675,16 @@ Input Schema：
 
 Output Schema：
 
-| 路径 | 类型 | 说明 |
-|---|---|---|
-| `messageId` | string | 被读取消息引用 |
-| `role` | `user` 或 `assistant` | 消息角色 |
-| `createdAt` | datetime string | 消息时间 |
-| `content` | string | 当前读取片段 |
-| `offset` | nonnegative integer | 当前片段起点 |
-| `truncated` | boolean | 是否仍有未返回内容 |
-| `nextOffset` | integer 或 null | 下一片段起点 |
-| `totalCharacters` | nonnegative integer | 完整消息字符数 |
+| 路径              | 类型                  | 说明               |
+| ----------------- | --------------------- | ------------------ |
+| `messageId`       | string                | 被读取消息引用     |
+| `role`            | `user` 或 `assistant` | 消息角色           |
+| `createdAt`       | datetime string       | 消息时间           |
+| `content`         | string                | 当前读取片段       |
+| `offset`          | nonnegative integer   | 当前片段起点       |
+| `truncated`       | boolean               | 是否仍有未返回内容 |
+| `nextOffset`      | integer 或 null       | 下一片段起点       |
+| `totalCharacters` | nonnegative integer   | 完整消息字符数     |
 
 成功输出示例：
 
@@ -738,11 +738,11 @@ Embedding 或 sqlite-vec 不可用时，CleoDoc 在内部降级为 Exact + FTS�
 
 Input 字段：
 
-| 字段 | 类型 | 默认值/限制 |
-|---|---|---|
-| `query` | string | 必填；1～500 字符；必须使用目标资料的语言 |
-| `limit` | integer | 默认 5；1～10 |
-| `title` | string | 可选；必须原样复制 `list_materials` 返回的唯一资料名称 |
+| 字段    | 类型    | 默认值/限制                                            |
+| ------- | ------- | ------------------------------------------------------ |
+| `query` | string  | 必填；1～500 字符；必须使用目标资料的语言              |
+| `limit` | integer | 默认 5；1～10                                          |
+| `title` | string  | 可选；必须原样复制 `list_materials` 返回的唯一资料名称 |
 
 不提供 `language` 参数。CleoDoc 根据 query 的实际语言选择 Embedding 模型，避免模型声明英文却提交中文 query。
 
@@ -758,15 +758,15 @@ Input 字段：
 
 Output 字段：
 
-| 路径 | 类型 | 说明 |
-|---|---|---|
-| `queryLanguage` | `zh` 或 `en` | 检索 Query 的主语言 |
-| `sourceLanguages` | Array | 当前检索范围内资料的语言集合 |
-| `languageWarning` | string 或 null | Query 与资料语言明确不匹配时的提示 |
-| `results` | Array | 已按最终相关性排序的证据 |
-| `results[].chunkId` | string | Chunk 公开引用 |
-| `results[].title` | string | 资料显示名称 |
-| `results[].content` | string | Chunk 纯文本内容 |
+| 路径                | 类型           | 说明                               |
+| ------------------- | -------------- | ---------------------------------- |
+| `queryLanguage`     | `zh` 或 `en`   | 检索 Query 的主语言                |
+| `sourceLanguages`   | Array          | 当前检索范围内资料的语言集合       |
+| `languageWarning`   | string 或 null | Query 与资料语言明确不匹配时的提示 |
+| `results`           | Array          | 已按最终相关性排序的证据           |
+| `results[].chunkId` | string         | Chunk 公开引用                     |
+| `results[].title`   | string         | 资料显示名称                       |
+| `results[].content` | string         | Chunk 纯文本内容                   |
 
 `title` 是项目内唯一、用户可修改的资料名称，`chunkId` 是稳定、不透明的 Chunk 引用。模型只按 title 选择资料；CleoDoc 在内部把 title 解析为 `sources.id`。结果数组顺序已经表示最终相关性，LLM 不需要内部排名字段。title 改名后，历史 Tool Result 保持不变；模型使用旧名称失败时重新调用 `list_materials`。
 
@@ -824,9 +824,9 @@ Source 语言目前是资料级信息，不精确到每个 Chunk。Chunk 级语�
 
 Input 字段：
 
-| 字段 | 类型 | 默认值/限制 |
-|---|---|---|
-| `page` | positive integer | 默认 1 |
+| 字段       | 类型             | 默认值/限制      |
+| ---------- | ---------------- | ---------------- |
+| `page`     | positive integer | 默认 1           |
 | `pageSize` | positive integer | 默认 10；最大 20 |
 
 输入示例：
@@ -840,15 +840,15 @@ Input 字段：
 
 Output 字段：
 
-| 路径 | 类型 | 说明 |
-|---|---|---|
-| `materials` | Array | 当前页资料摘要 |
-| `materials[].title` | string | 资料显示名称 |
-| `materials[].format` | `text` 或 `markdown` | 当前支持的原始资料格式 |
-| `materials[].languages` | Array | 资料包含的语言 |
-| `materials[].indexStatus` | `pending/ready/stale/failed` | 当前索引状态 |
-| `page` | positive integer | 当前页 |
-| `totalPages` | nonnegative integer | 总页数 |
+| 路径                      | 类型                         | 说明                   |
+| ------------------------- | ---------------------------- | ---------------------- |
+| `materials`               | Array                        | 当前页资料摘要         |
+| `materials[].title`       | string                       | 资料显示名称           |
+| `materials[].format`      | `text` 或 `markdown`         | 当前支持的原始资料格式 |
+| `materials[].languages`   | Array                        | 资料包含的语言         |
+| `materials[].indexStatus` | `pending/ready/stale/failed` | 当前索引状态           |
+| `page`                    | positive integer             | 当前页                 |
+| `totalPages`              | nonnegative integer          | 总页数                 |
 
 成功输出示例：
 
@@ -881,12 +881,12 @@ Output 字段：
 
 Input 字段：
 
-| 字段 | 类型 | 默认值/限制 |
-|---|---|---|
-| `title` | string | 必填；来自 `search_materials` 的同一结果项 |
-| `chunkId` | string | 必填；来自 `search_materials` 的同一结果项 |
-| `before` | integer | 默认 1；0～3 |
-| `after` | integer | 默认 1；0～3 |
+| 字段      | 类型    | 默认值/限制                                |
+| --------- | ------- | ------------------------------------------ |
+| `title`   | string  | 必填；来自 `search_materials` 的同一结果项 |
+| `chunkId` | string  | 必填；来自 `search_materials` 的同一结果项 |
+| `before`  | integer | 默认 1；0～3                               |
+| `after`   | integer | 默认 1；0～3                               |
 
 输入示例：
 
@@ -903,13 +903,13 @@ Input 字段：
 
 Output 字段：
 
-| 路径 | 类型 | 说明 |
-|---|---|---|
-| `title` | string | 资料显示名称 |
-| `targetChunkId` | string | 请求的目标 Chunk |
-| `chunks` | Array | 按原文顺序排列的目标及相邻 Chunk |
-| `chunks[].chunkId` | string | Chunk 公开引用 |
-| `chunks[].content` | string | Chunk 纯文本内容 |
+| 路径               | 类型   | 说明                             |
+| ------------------ | ------ | -------------------------------- |
+| `title`            | string | 资料显示名称                     |
+| `targetChunkId`    | string | 请求的目标 Chunk                 |
+| `chunks`           | Array  | 按原文顺序排列的目标及相邻 Chunk |
+| `chunks[].chunkId` | string | Chunk 公开引用                   |
+| `chunks[].content` | string | Chunk 纯文本内容                 |
 
 成功输出示例：
 
@@ -960,11 +960,11 @@ Output 字段：
 
 Session 压缩不得包含资料正文或 Chunk Content。允许的压缩投影为：
 
-| Tool | 允许进入压缩的信息 |
-|---|---|
-| `search_materials` | Query 语言、结果数量、来源数量、语言警告 |
-| `list_materials` | 当前页资料数量、页码、总页数 |
-| `read_material_context` | 返回 Chunk 数量 |
+| Tool                    | 允许进入压缩的信息                       |
+| ----------------------- | ---------------------------------------- |
+| `search_materials`      | Query 语言、结果数量、来源数量、语言警告 |
+| `list_materials`        | 当前页资料数量、页码、总页数             |
+| `read_material_context` | 返回 Chunk 数量                          |
 
 三个无执行状态的 Tool 位于 `packages/agent/src/tool/material-tools.ts`。Tool 只持有稳定的 `MaterialService`，不持有 Project ID、Conversation ID 或 Session ID，也不直接访问 SQLite Repository。Service 负责资料列表、混合检索、相邻 Chunk 读取以及 title 到内部 Source ID 的项目内解析。
 
@@ -1009,18 +1009,18 @@ Catalog 内部的 Tool Map 不保存 Catalog 自身，因此不存在 `Catalog �
 
 `list` 操作字段：
 
-| 字段 | 类型 | 默认值/限制 |
-|---|---|---|
-| `action` | literal `list` | 必填 |
-| `page` | positive integer | 默认 1 |
+| 字段       | 类型             | 默认值/限制      |
+| ---------- | ---------------- | ---------------- |
+| `action`   | literal `list`   | 必填             |
+| `page`     | positive integer | 默认 1           |
 | `pageSize` | positive integer | 默认 10；最大 20 |
 
 `get` 操作字段：
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `action` | literal `get` | 必填 |
-| `name` | non-empty string | 要查询和加载的 Tool 名称 |
+| 字段     | 类型             | 说明                     |
+| -------- | ---------------- | ------------------------ |
+| `action` | literal `get`    | 必填                     |
+| `name`   | non-empty string | 要查询和加载的 Tool 名称 |
 
 `projectId`、`conversationId`、`sessionId`、披露等级和授权范围均不属于模型 Input。
 
@@ -1038,15 +1038,15 @@ Catalog 内部的 Tool Map 不保存 Catalog 自身，因此不存在 `Catalog �
 
 返回字段：
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `action` | literal `list` | 结果类型 |
-| `tools` | Array | 当前页 Tool 摘要，包含 Catalog 自身 |
-| `tools[].name` | string | Tool 名称 |
-| `tools[].version` | positive integer | 当前契约版本 |
-| `tools[].description` | string | 功能和适用时机 |
-| `page` | positive integer | 当前页 |
-| `totalPages` | nonnegative integer | 总页数；没有结果时为 0 |
+| 字段                  | 类型                | 说明                                |
+| --------------------- | ------------------- | ----------------------------------- |
+| `action`              | literal `list`      | 结果类型                            |
+| `tools`               | Array               | 当前页 Tool 摘要，包含 Catalog 自身 |
+| `tools[].name`        | string              | Tool 名称                           |
+| `tools[].version`     | positive integer    | 当前契约版本                        |
+| `tools[].description` | string              | 功能和适用时机                      |
+| `page`                | positive integer    | 当前页                              |
+| `totalPages`          | nonnegative integer | 总页数；没有结果时为 0              |
 
 `list` 始终返回全部已授权 Tool，不因 `exposure` 或当前是否加载而过滤。结果按 `name` 稳定排序；超出总页数时返回空 `tools`，不自动修改页码。调用 `list` 不改变 Runtime 的动态加载状态。
 
@@ -1091,16 +1091,16 @@ Catalog v2 不在 Output 中重复返回模型刚刚提交的 `pageSize`。
 
 返回字段：
 
-| 路径 | 类型 | 说明 |
-|---|---|---|
-| `action` | literal `get` | 结果类型 |
-| `tool.name` | string | Tool 名称 |
-| `tool.version` | positive integer | 当前契约版本 |
-| `tool.description` | string | 完整描述 |
-| `tool.approval` | `auto/ask/deny` | 固定审批规则 |
-| `tool.inputSchema` | JSON Schema Object | Provider 可用输入定义 |
-| `tool.outputSchema` | JSON Schema Object | 成功 Data 输出定义 |
-| `tool.errors` | Array | 稳定错误码、含义和恢复方式 |
+| 路径                | 类型               | 说明                       |
+| ------------------- | ------------------ | -------------------------- |
+| `action`            | literal `get`      | 结果类型                   |
+| `tool.name`         | string             | Tool 名称                  |
+| `tool.version`      | positive integer   | 当前契约版本               |
+| `tool.description`  | string             | 完整描述                   |
+| `tool.approval`     | `auto/ask/deny`    | 固定审批规则               |
+| `tool.inputSchema`  | JSON Schema Object | Provider 可用输入定义      |
+| `tool.outputSchema` | JSON Schema Object | 成功 Data 输出定义         |
+| `tool.errors`       | Array              | 稳定错误码、含义和恢复方式 |
 
 Catalog 只查找和返回 Tool 定义，不保存当前 Conversation 已加载哪些 Tool。`get` 成功后，`ProjectToolRuntime` 把返回的 `name + version` 加入自己的 `loadedToolVersions`；重复查询保持幂等。查询不存在或未授权的名称统一返回 `TOOL_NOT_FOUND`。
 
@@ -1131,10 +1131,7 @@ Catalog v2 不再返回恒为 `true` 的 `callableNextRound`；入口 Tool 的�
         "properties": {
           "content": { "type": "string" },
           "updatedAt": {
-            "anyOf": [
-              { "type": "string", "format": "date-time" },
-              { "type": "null" }
-            ]
+            "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }]
           }
         },
         "required": ["content", "updatedAt"],
@@ -1233,20 +1230,20 @@ type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalChoice>;
 
 各 Tool 投影规则：
 
-| Tool | 允许进入压缩的信息 |
-|---|---|
-| `list_project_documents` | 文档数量 |
-| `read_project_document` | 路径、更新时间、读取范围、是否截断 |
-| `write_project_document` | 创建/更新、路径、更新时间 |
-| `read_project_instructions` | 更新时间 |
-| `append_project_instructions` | 操作、更新时间、更新后字符数 |
-| `set_project_instructions` | 操作、更新时间、更新后字符数 |
-| `search_conversation_history` | 命中数量 |
-| `read_conversation_message` | 读取字符数、是否截断 |
-| `search_materials` | Query 语言、结果数量、来源数量、语言警告 |
-| `list_materials` | 当前页资料数量、页码、总页数 |
-| `read_material_context` | 返回 Chunk 数量 |
-| `project_tool_catalog` 的 `list/get` | `null` |
+| Tool                                 | 允许进入压缩的信息                       |
+| ------------------------------------ | ---------------------------------------- |
+| `list_project_documents`             | 文档数量                                 |
+| `read_project_document`              | 路径、更新时间、读取范围、是否截断       |
+| `write_project_document`             | 创建/更新、路径、更新时间                |
+| `read_project_instructions`          | 更新时间                                 |
+| `append_project_instructions`        | 操作、更新时间、更新后字符数             |
+| `set_project_instructions`           | 操作、更新时间、更新后字符数             |
+| `search_conversation_history`        | 命中数量                                 |
+| `read_conversation_message`          | 读取字符数、是否截断                     |
+| `search_materials`                   | Query 语言、结果数量、来源数量、语言警告 |
+| `list_materials`                     | 当前页资料数量、页码、总页数             |
+| `read_material_context`              | 返回 Chunk 数量                          |
+| `project_tool_catalog` 的 `list/get` | `null`                                   |
 
 正文、项目指令全文、历史消息、搜索 Query、RAG 证据正文、Chunk ID、Excerpt、Message ID、Tool 参数中的大文本、Reasoning 和 `contentHash` 均不得进入压缩投影。
 
@@ -1256,22 +1253,22 @@ type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalChoice>;
 
 可预期错误必须由 Tool 返回稳定错误码和恢复建议；意外异常由 Runtime 转换为 `TOOL_EXECUTION_FAILED`。不得向模型返回堆栈。
 
-| 错误码 | 适用范围 | 恢复方式 |
-|---|---|---|
-| `INVALID_TOOL_INPUT` | 所有 Tool | 根据 Input Schema 修正参数后重试 |
-| `TOOL_NOT_FOUND` | Runtime、Catalog `get` | 调用 Catalog `list` 查看当前可用 Tool |
-| `DOCUMENT_NOT_FOUND` | 文档读取 | 调用 `list_project_documents` 重新选择路径 |
-| `DOCUMENT_ALREADY_EXISTS` | 文档写入 | 用户明确要求覆盖后设置 `overwrite=true` |
-| `PATH_OUTSIDE_PROJECT` | 文档 Tool | 使用 manuscript 下的项目相对路径 |
-| `USER_APPROVAL_REQUIRED` | `ask` Tool | 等待 Runtime 发起审批 |
-| `USER_REJECTED` | `ask` Tool | 停止修改，不得绕过审批 |
-| `HISTORY_MESSAGE_NOT_FOUND` | 历史读取 | 重新搜索历史并使用当前 Message ID |
-| `HISTORY_UNAVAILABLE` | 历史 Tool | 使用累计摘要继续，或结束查询 |
-| `MATERIAL_NOT_FOUND` | RAG 搜索/上下文读取 | 调用 `list_materials` 重新选择资料 |
-| `MATERIAL_NOT_INDEXED` | RAG 搜索/上下文读取 | 等待索引完成或要求用户重建索引 |
-| `MATERIAL_CHUNK_NOT_FOUND` | RAG 上下文读取 | 重新调用 `search_materials` |
-| `CHUNK_SOURCE_MISMATCH` | RAG 上下文读取 | 使用同一搜索结果中的 `title + chunkId` |
-| `TOOL_EXECUTION_FAILED` | 意外内部故障 | 不自动重试有副作用 Tool，向用户报告 |
+| 错误码                      | 适用范围               | 恢复方式                                   |
+| --------------------------- | ---------------------- | ------------------------------------------ |
+| `INVALID_TOOL_INPUT`        | 所有 Tool              | 根据 Input Schema 修正参数后重试           |
+| `TOOL_NOT_FOUND`            | Runtime、Catalog `get` | 调用 Catalog `list` 查看当前可用 Tool      |
+| `DOCUMENT_NOT_FOUND`        | 文档读取               | 调用 `list_project_documents` 重新选择路径 |
+| `DOCUMENT_ALREADY_EXISTS`   | 文档写入               | 用户明确要求覆盖后设置 `overwrite=true`    |
+| `PATH_OUTSIDE_PROJECT`      | 文档 Tool              | 使用 manuscript 下的项目相对路径           |
+| `USER_APPROVAL_REQUIRED`    | `ask` Tool             | 等待 Runtime 发起审批                      |
+| `USER_REJECTED`             | `ask` Tool             | 停止修改，不得绕过审批                     |
+| `HISTORY_MESSAGE_NOT_FOUND` | 历史读取               | 重新搜索历史并使用当前 Message ID          |
+| `HISTORY_UNAVAILABLE`       | 历史 Tool              | 使用累计摘要继续，或结束查询               |
+| `MATERIAL_NOT_FOUND`        | RAG 搜索/上下文读取    | 调用 `list_materials` 重新选择资料         |
+| `MATERIAL_NOT_INDEXED`      | RAG 搜索/上下文读取    | 等待索引完成或要求用户重建索引             |
+| `MATERIAL_CHUNK_NOT_FOUND`  | RAG 上下文读取         | 重新调用 `search_materials`                |
+| `CHUNK_SOURCE_MISMATCH`     | RAG 上下文读取         | 使用同一搜索结果中的 `title + chunkId`     |
+| `TOOL_EXECUTION_FAILED`     | 意外内部故障           | 不自动重试有副作用 Tool，向用户报告        |
 
 项目指令数据库 Revision 冲突由 Runtime 和 Repository 内部处理，不作为要求 LLM 恢复的 Tool 错误。
 

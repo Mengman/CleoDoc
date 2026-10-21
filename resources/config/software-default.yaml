@@ -36,6 +36,7 @@ context:
   hardCompactionRatio: 0.9
 
 agent:
+  systemInstructionFile: null
   maxToolRounds: 8
   compaction:
     summaryTargetRatio: 0.01

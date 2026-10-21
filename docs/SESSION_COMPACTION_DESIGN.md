@@ -1,6 +1,6 @@
 # CleoDoc 会话上下文压缩与历史回查技术设计
 
-> 本文描述当前自研 Session/压缩基线。目标改为 pi AgentSession/SessionManager 原生压缩与 JSONL；不保留旧 CompactionJob 编排、SQL 消息双写或压缩后自建 Session。摘要安全规则保留，接入与恢复契约见[迁移详细方案第 4 节](./PI_AGENT_MIGRATION_DESIGN.md#4-pi-sdk-接入)。代码尚未切换。
+> 本文描述当前自研 Session/压缩基线。目标改为 pi AgentSession/SessionManager 原生压缩与 JSONL；不保留旧 CompactionJob 编排、SQL 消息双写或压缩后自建 Session。摘要安全规则保留，接入与恢复契约见[迁移详细方案第 4 节](./PI_AGENT_MIGRATION_DESIGN.md#4-pi-sdk-接入)。M2 已移除本文的旧执行代码；新压缩运行在 M4 接入。
 
 > 目标统一为原生 pi Session，删除独立 Conversation 身份、绑定清单和旧 ConversationSession 分段。标题用 pi session_info，项目 ID 通过原生 custom 条目记录，归属同时核验项目目录。压缩记录、完整历史与模型上下文分别处理；生命周期、恢复与接口替换见[Session 与数据归属](./PI_AGENT_MIGRATION_DESIGN.md#5-session-与数据归属)。不兼容旧数据，不实现对象转换器。
 
@@ -144,17 +144,17 @@ interface ChatInputController {
 
 本设计只使用下面这组术语。Ratio、Token 阈值、运行状态和事件原因属于不同层级，不应互换使用：
 
-| 层级 | 统一术语 | 代码名称或文档符号 | 含义 |
-|---|---|---|---|
-| 策略配置 | 软压缩比例 | `softCompactionRatio` | 无单位比例，默认 `0.75`；用于计算何时应自动启动压缩 |
-| 策略配置 | 硬阻塞比例 | `hardCompactionRatio` | 无单位比例，默认 `0.90`；用于计算何时必须阻止继续提交 |
-| Token 边界 | 软压缩阈值 | `E_soft`（文档符号） | `L × softCompactionRatio`，表示包含下一次用户输入预留后的预计输入 Token 边界 |
-| Token 边界 | 硬阻塞阈值 | `E_hard`（文档符号） | `L × hardCompactionRatio`，表示包含下一次用户输入预留后的预计输入 Token 边界 |
-| 当前状态 | 已达到软压缩阈值 | `softLimitReached` | 当前预算比率 `R` 已达到软压缩比例 |
-| 当前状态 | 已达到硬阻塞阈值 | `hardLimitReached` | 当前预算比率 `R` 已达到硬阻塞比例 |
-| 事件原因 | 由软压缩阈值触发 | `reason: "soft-threshold"` | 事件枚举值，说明为什么启动 CompactionJob；它本身不是 Token 数值 |
-| 事件原因 | 由硬阻塞阈值触发 | `reason: "hard-threshold"` | 事件枚举值，说明提交前安全检查为什么要求先压缩；它本身不是 Token 数值 |
-| 事件原因 | 用户手动触发 | `reason: "manual"` | 用户显式请求压缩 |
+| 层级       | 统一术语         | 代码名称或文档符号         | 含义                                                                         |
+| ---------- | ---------------- | -------------------------- | ---------------------------------------------------------------------------- |
+| 策略配置   | 软压缩比例       | `softCompactionRatio`      | 无单位比例，默认 `0.75`；用于计算何时应自动启动压缩                          |
+| 策略配置   | 硬阻塞比例       | `hardCompactionRatio`      | 无单位比例，默认 `0.90`；用于计算何时必须阻止继续提交                        |
+| Token 边界 | 软压缩阈值       | `E_soft`（文档符号）       | `L × softCompactionRatio`，表示包含下一次用户输入预留后的预计输入 Token 边界 |
+| Token 边界 | 硬阻塞阈值       | `E_hard`（文档符号）       | `L × hardCompactionRatio`，表示包含下一次用户输入预留后的预计输入 Token 边界 |
+| 当前状态   | 已达到软压缩阈值 | `softLimitReached`         | 当前预算比率 `R` 已达到软压缩比例                                            |
+| 当前状态   | 已达到硬阻塞阈值 | `hardLimitReached`         | 当前预算比率 `R` 已达到硬阻塞比例                                            |
+| 事件原因   | 由软压缩阈值触发 | `reason: "soft-threshold"` | 事件枚举值，说明为什么启动 CompactionJob；它本身不是 Token 数值              |
+| 事件原因   | 由硬阻塞阈值触发 | `reason: "hard-threshold"` | 事件枚举值，说明提交前安全检查为什么要求先压缩；它本身不是 Token 数值        |
+| 事件原因   | 用户手动触发     | `reason: "manual"`         | 用户显式请求压缩                                                             |
 
 预算计算统一使用：
 
@@ -421,15 +421,15 @@ Reasoning 只用于保存 Provider 暴露的思考过程和支持需要回传 Re
 
 Tool Result 必须通过对应 Tool Class 的 `getCompactionMessage()` 投影，禁止截取或转发原始返回字符串：
 
-| Tool 类型 | 允许进入 `toolEvents` 的信息 | 明确排除 |
-|---|---|---|
-| 文档写入 | Tool 名称/版本、状态、路径、更新时间、创建或更新动作 | 写入正文、Hash、Tool 参数中的 `content` |
-| 文档读取 | Tool 名称/版本、状态、路径、更新时间、offset、nextOffset、总字符数和是否截断 | 返回的文档正文和 Hash |
-| 项目指令读取或修改 | Tool 名称/版本、状态、更新时间、更新后字符数和操作类型 | 当前指令、追加文本、完整新内容、内部 Revision 和 Hash |
-| 会话历史搜索 | Tool 名称/版本、状态和命中数量 | 查询词、Message ID、命中片段和原始消息 |
-| 会话历史精确读取 | Tool 名称/版本、状态、读取字符数和是否截断 | Message ID 和历史消息正文 |
-| 元 Tool | 不进入 `toolEvents` | Tool 列表、Schema 和动态加载状态 |
-| 未识别 Tool | Tool 名称、版本 0 和成功/失败/未知状态 | 参数和完整 Tool Result |
+| Tool 类型          | 允许进入 `toolEvents` 的信息                                                 | 明确排除                                              |
+| ------------------ | ---------------------------------------------------------------------------- | ----------------------------------------------------- |
+| 文档写入           | Tool 名称/版本、状态、路径、更新时间、创建或更新动作                         | 写入正文、Hash、Tool 参数中的 `content`               |
+| 文档读取           | Tool 名称/版本、状态、路径、更新时间、offset、nextOffset、总字符数和是否截断 | 返回的文档正文和 Hash                                 |
+| 项目指令读取或修改 | Tool 名称/版本、状态、更新时间、更新后字符数和操作类型                       | 当前指令、追加文本、完整新内容、内部 Revision 和 Hash |
+| 会话历史搜索       | Tool 名称/版本、状态和命中数量                                               | 查询词、Message ID、命中片段和原始消息                |
+| 会话历史精确读取   | Tool 名称/版本、状态、读取字符数和是否截断                                   | Message ID 和历史消息正文                             |
+| 元 Tool            | 不进入 `toolEvents`                                                          | Tool 列表、Schema 和动态加载状态                      |
+| 未识别 Tool        | Tool 名称、版本 0 和成功/失败/未知状态                                       | 参数和完整 Tool Result                                |
 
 失败结果只允许投影稳定错误码，不发送错误消息原文。所有字符串字段设长度上限；结构不合法时降级为最小的 Tool 名称与 `unknown` 状态，不得回退为原文截取。
 
@@ -562,13 +562,13 @@ interface SessionSummary {
 
 字段来源：
 
-| 字段 | 来源 |
-|---|---|
-| `summary` | LLM 流式 `text-delta` 的完整拼接结果 |
-| `id`、`createdAt` | CompactionJob |
-| `sourceSessionId` | 当前压缩任务 |
-| `firstMessageId`、`lastMessageId` | CompactionJob 冻结的输入消息 |
-| `promptVersion` | 当前压缩 Prompt 版本 |
+| 字段                              | 来源                                 |
+| --------------------------------- | ------------------------------------ |
+| `summary`                         | LLM 流式 `text-delta` 的完整拼接结果 |
+| `id`、`createdAt`                 | CompactionJob                        |
+| `sourceSessionId`                 | 当前压缩任务                         |
+| `firstMessageId`、`lastMessageId` | CompactionJob 冻结的输入消息         |
+| `promptVersion`                   | 当前压缩 Prompt 版本                 |
 
 该结构是 Repository 从已完成 CompactionJob 投影出的运行时摘要，不对应独立数据表。实际 Provider、模型、参数和用量保存在 Job 关联的 `model_calls` 中。
 
@@ -706,12 +706,7 @@ interface SessionSummaryRecord {
 
 ```ts
 type CompactionJobStatus =
-  | "pending"
-  | "running"
-  | "validating"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "pending" | "running" | "validating" | "completed" | "failed" | "cancelled";
 ```
 
 任务保存输入快照边界、最终摘要、失败错误码和 `orchestration_config_json`。逐次 Provider、模型、请求参数和用量保存在 `model_calls`，各调用通过 `compaction_job_model_call_mapping` 按阶段和顺序关联。Job 不重复保存 Provider 或模型，不得保存密钥。

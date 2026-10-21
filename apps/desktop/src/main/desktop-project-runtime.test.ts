@@ -8,13 +8,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AppStateService } from "../../../../packages/config/src/index.js";
 import { AppError } from "../../../../packages/contracts/src/index.js";
 import type { MaterialServiceOptions } from "../../../../packages/material/src/material-types.js";
-import { FakeModelProvider } from "../../../../packages/model-providers/src/index.js";
 import type { ProjectDatabase } from "../../../../packages/database/src/index.js";
 import { ProjectService } from "../../../../packages/project/src/index.js";
-import { senderForProvider } from "../../../../test/model-sender.js";
 import {
   createTestMaterialOptions,
-  TEST_CHAT_OPTIONS,
   TEST_DATABASE_OPTIONS,
   TEST_MATERIAL_OPTIONS,
 } from "../../../../test/runtime-options.js";
@@ -234,6 +231,9 @@ describe("DesktopProjectRuntime", () => {
 
   it("keeps an imported material when automatic embedding cannot complete", async () => {
     // Verify an embedding failure is reported separately and never rolls back imported material facts.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const materials = createTestMaterialOptions();
     const fixture = await createRuntimeFixture({
       materials: {
@@ -380,13 +380,7 @@ async function createRuntimeFixture(
     runtime: new DesktopProjectRuntime({
       ...TEST_DATABASE_OPTIONS,
       appStateService,
-      chat: {
-        maxToolRounds: TEST_CHAT_OPTIONS.maxToolRounds,
-        context: TEST_CHAT_OPTIONS.context,
-        compaction: TEST_CHAT_OPTIONS.compaction,
-      },
       materials: options.materials ?? TEST_MATERIAL_OPTIONS,
-      provider: senderForProvider(new FakeModelProvider("ok")),
     }),
   };
 }
@@ -402,6 +396,7 @@ async function waitForManuscriptChange(
   // 2. Resolve only when the expected manuscript list snapshot arrives.
   // 3. Remove the listener and timeout after success or action failure.
   return await new Promise<ManuscriptDocumentsChangedEvent>((resolve, reject) => {
+    // Prepare or inspect the isolated fixture state.
     const timeout = setTimeout(() => {
       dispose();
       reject(new Error("Timed out waiting for a manuscript watcher event."));

@@ -34,6 +34,7 @@ const USER_FIELD_SCHEMAS = new Map<string, z.ZodType>([
   ["context.softCompactionRatio", positiveRatio],
   ["context.hardCompactionRatio", positiveRatio],
   ["agent.maxToolRounds", positiveInteger],
+  ["agent.systemInstructionFile", z.string().trim().min(1).nullable()],
   ["agent.compaction.summaryTargetRatio", positiveRatio],
   ["agent.compaction.summaryTargetMinTokens", positiveInteger],
   ["agent.compaction.summaryTargetMaxTokens", positiveInteger],
@@ -75,6 +76,10 @@ export class SoftwareConfigService {
   }
 
   async load(): Promise<SoftwareConfigLoadResult> {
+    // Load software defaults and explicit user overrides.
+    // 1. Read and validate the bundled configuration.
+    // 2. Parse user YAML without silently losing the instruction selection.
+    // 3. Merge validated fields and report optional-field warnings.
     const defaultConfigPath = await this.resolveDefaultConfigPath();
     this.resolvedDefaultConfigPath = defaultConfigPath;
     const defaults = await this.readDefaults(defaultConfigPath);
@@ -92,15 +97,7 @@ export class SoftwareConfigService {
     const warnings: SoftwareConfigWarning[] = [];
     const userDocument = parseDocument(userContent, { uniqueKeys: true });
     if (userDocument.errors.length > 0) {
-      return {
-        config: defaults,
-        warnings: [
-          {
-            path: "config.yaml",
-            message: `用户配置 YAML 无效，已使用软件默认配置：${userDocument.errors[0]!.message}`,
-          },
-        ],
-      };
+      throw new AppError("CONFIG_ERROR", "用户配置 YAML 无效，无法确定系统指令选择。");
     }
     const raw = userDocument.toJS({ maxAliasCount: 0 });
     if (!isRecord(raw)) {
@@ -148,6 +145,19 @@ export class SoftwareConfigService {
     });
   }
 
+  async saveSystemInstructionFile(file: string | null): Promise<void> {
+    // Save the selected file separately from the immutable bundled system instruction.
+    const selected = z.string().trim().min(1).nullable().safeParse(file);
+    if (!selected.success) throw new AppError("CONFIG_ERROR", "系统指令文件设置无效。");
+    const config = await this.readUserConfigForUpdate();
+    const agent = isRecord(config.agent) ? config.agent : {};
+    await writeYamlAtomic(this.userConfigPath, {
+      ...config,
+      schemaVersion: 1,
+      agent: { ...agent, systemInstructionFile: selected.data },
+    });
+  }
+
   async saveModelSelection(providerId: string, modelId: string): Promise<void> {
     // Preserve other user overrides while saving the current model selection.
     const userConfig = await this.readUserConfigForUpdate();
@@ -181,6 +191,7 @@ export class SoftwareConfigService {
   }
 
   private async readDefaults(defaultConfigPath: string): Promise<SoftwareConfig> {
+    // Read and validate the bundled software defaults.
     const content = await readFile(defaultConfigPath, "utf8").catch((error: unknown) => {
       throw new AppError("CONFIG_ERROR", "找不到随软件发行的默认配置。", {
         cause: error,
@@ -222,6 +233,7 @@ export class SoftwareConfigService {
   }
 
   private async resolveDefaultConfigPath(): Promise<string> {
+    // Resolve the explicit or bundled default configuration file.
     const environmentPath = this.environment.CLEODOC_DEFAULT_CONFIG;
     if (this.explicitDefaultConfigPath !== undefined)
       return path.resolve(this.explicitDefaultConfigPath);
@@ -252,12 +264,15 @@ function applyUserValues(
   warnings: SoftwareConfigWarning[],
   prefix = "",
 ): void {
+  // Apply known user fields while rejecting invalid instruction selection.
   for (const [key, value] of Object.entries(raw)) {
     const fieldPath = prefix === "" ? key : `${prefix}.${key}`;
     const schema = USER_FIELD_SCHEMAS.get(fieldPath);
     if (schema !== undefined) {
       const parsed = schema.safeParse(value);
       if (parsed.success) setPath(target, fieldPath, parsed.data);
+      else if (fieldPath === "agent.systemInstructionFile")
+        throw new AppError("CONFIG_ERROR", "系统指令文件设置无效，不能恢复为默认指令。");
       else warnings.push({ path: fieldPath, message: "配置值无效，已使用软件默认值。" });
       continue;
     }
@@ -274,6 +289,10 @@ function repairRelatedFields(
   defaults: SoftwareConfig,
   warnings: SoftwareConfigWarning[],
 ): void {
+  // Restore consistent optional settings after user overrides.
+  // 1. Validate the selected provider and model relationship.
+  // 2. Repair context and summary threshold relationships.
+  // 3. Record warnings for each repaired optional setting.
   if (
     config.llm.selectedProvider !== null &&
     config.llm.providers[config.llm.selectedProvider] === undefined

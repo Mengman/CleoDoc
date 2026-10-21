@@ -166,3 +166,9 @@ debug:
 - 当前字符 Token Estimator 是兼容兜底，将在接入 Provider/模型 Tokenizer 后废弃，因此不进入配置文件。
 - `nextUserInputReserveTokens` 当前仍保留固定上限，并与 `nextUserInputReserveRatio` 共同计算。后续改为完全按照 `contextWindowTokens` 比例计算时，应删除固定值并同步更新 Session 压缩设计。
 - 项目级配置尚未实现。资料切片属于 CleoDoc 的系统级 Baseline，不放进项目配置；有效切片配置仍必须参与索引版本判断。
+
+## M2 系统指令选择
+
+`agent.systemInstructionFile` 默认为 `null`，表示读取安装资源 `system.md`（开发环境为 `resources/system.md`）。设置为非空文件路径后，该文件完整替代默认系统指令；相对路径以 CleoDoc 软件配置目录为基准。通过 `SoftwareConfigService.saveSystemInstructionFile` 设置或清除选择，不修改安装文件，也不把指令正文写入 YAML。
+
+所选路径类型错误、空路径、缺文件、不可读或非 UTF-8 时返回 CONFIG_ERROR，不能静默恢复默认指令。YAML 无法解析时也报错，避免丢失系统指令选择。项目指令独立保存于 .cleo/INSTRUCTIONS.md；每轮开始前读入明确快照，生产运行调用点由 M4 接入。

@@ -4,14 +4,19 @@ import path from "node:path";
 
 import type { ProjectManifest, ProjectStatus } from "../../contracts/src/index.js";
 import { AppError, projectManifestSchema } from "../../contracts/src/index.js";
-import { writeJsonAtomic } from "../../filesystem/src/index.js";
+import {
+  resolveInsideProject,
+  writeFileAtomic,
+  writeJsonAtomic,
+} from "../../filesystem/src/index.js";
 import { DocumentService } from "./document-service.js";
+import { ProjectInstructions } from "./project-instructions.js";
 import type { MaterialCapabilities } from "../../material/src/material-capabilities.js";
 import type { MaterialServiceOptions } from "../../material/src/material-types.js";
 import { MaterialService } from "./material-service.js";
 import { ProjectRuntime, type ProjectRuntimeServices } from "./project-runtime.js";
 
-const MANIFEST_NAME = "cleo.project.json";
+const MANIFEST_NAME = ".cleo/project.json";
 
 export interface OpenProject {
   root: string;
@@ -27,7 +32,12 @@ export interface ProjectServiceOptions<
   TStorage extends ProjectStorage,
   TServices extends ProjectRuntimeServices,
 > {
-  readonly openDatabase: (root: string) => Promise<TStorage>;
+  readonly openDatabase: (root: string, projectId: string) => Promise<TStorage>;
+  readonly recoverDatabase?: (
+    root: string,
+    projectId: string,
+  ) => Promise<{ database: TStorage; backupDirectory: string }>;
+  readonly acquireWriteLock: (root: string) => Promise<{ close(): Promise<void> }>;
   readonly materials: MaterialServiceOptions;
   readonly createMaterialCapabilities: (
     project: OpenProject,
@@ -86,7 +96,8 @@ export class ProjectService<
 
     const now = new Date().toISOString();
     const manifest: ProjectManifest = {
-      schemaVersion: 1,
+      format: "cleodoc-project",
+      schemaVersion: 2,
       id: randomUUID(),
       name: name?.trim() || path.basename(canonicalRoot).replace(/\.cleo$/i, "") || "未命名作品",
       language: "zh-CN",
@@ -99,14 +110,19 @@ export class ProjectService<
       mkdir(path.join(canonicalRoot, "manuscript"), { recursive: true }),
       mkdir(path.join(canonicalRoot, "materials"), { recursive: true }),
       mkdir(path.join(canonicalRoot, "sources", "metadata"), { recursive: true }),
-      mkdir(path.join(canonicalRoot, ".cleo", "blobs"), { recursive: true }),
-      mkdir(path.join(canonicalRoot, ".cleo", "models"), { recursive: true }),
+      mkdir(path.join(canonicalRoot, ".cleo", "sessions"), { recursive: true }),
+      mkdir(path.join(canonicalRoot, ".cleo", "derived"), { recursive: true }),
       mkdir(path.join(canonicalRoot, ".cleo", "backups"), { recursive: true }),
     ]);
-    await writeJsonAtomic(manifestPath, manifest);
-
-    const database = await this.options.openDatabase(canonicalRoot);
-    await database.close();
+    const lock = await this.options.acquireWriteLock(canonicalRoot);
+    try {
+      const database = await this.options.openDatabase(canonicalRoot, manifest.id);
+      await database.close();
+      await writeFileAtomic(path.join(canonicalRoot, ".cleo", "INSTRUCTIONS.md"), "");
+      await writeJsonAtomic(manifestPath, manifest);
+    } finally {
+      await lock.close();
+    }
     return { root: canonicalRoot, manifest };
   }
 
@@ -122,10 +138,14 @@ export class ProjectService<
     const project = await ProjectService.readProject(directory);
     if (this.activeRuntime?.project.root === project.root && !this.activeRuntime.signal.aborted)
       return this.activeRuntime;
-    const database = await this.options.openDatabase(project.root);
+    await new ProjectInstructions(project.root).read();
+    const lock = await this.options.acquireWriteLock(project.root);
+    let database: TStorage | undefined;
     let materials: MaterialService | undefined;
     let runtime: ProjectRuntime<TStorage, TServices> | undefined;
     try {
+      await MaterialService.validateFacts(project, this.options.materials);
+      database = await this.options.openDatabase(project.root, project.manifest.id);
       if (!database.quickCheck())
         throw new AppError("DATABASE_ERROR", "项目数据库完整性检查失败。");
       materials = await MaterialService.open(
@@ -133,7 +153,7 @@ export class ProjectService<
         this.options.materials,
         this.options.createMaterialCapabilities(project, database),
       );
-      runtime = new ProjectRuntime<TStorage, TServices>(project, database, materials);
+      runtime = new ProjectRuntime<TStorage, TServices>(project, database, materials, lock);
       if (this.options.openServices !== undefined)
         runtime.attachServices(await this.options.openServices(runtime));
       await this.options.beforeActivate?.(runtime);
@@ -143,7 +163,11 @@ export class ProjectService<
         try {
           await materials?.close();
         } finally {
-          await database.close();
+          try {
+            await database?.close();
+          } finally {
+            await lock.close();
+          }
         }
       }
       throw error;
@@ -160,12 +184,12 @@ export class ProjectService<
     const root = await realpath(requestedRoot).catch((error: unknown) => {
       throw new AppError("PROJECT_NOT_FOUND", "项目目录不存在。", { cause: error });
     });
-    const manifestPath = path.join(root, MANIFEST_NAME);
+    const manifestPath = (await resolveInsideProject(root, MANIFEST_NAME)).absolutePath;
     const content = await readFile(manifestPath, "utf8").catch((error: NodeJS.ErrnoException) => {
       // Translate a missing manifest into the project-level error.
       if (error.code === "ENOENT") {
-        throw new AppError("PROJECT_NOT_FOUND", "目录中没有 cleo.project.json。", {
-          details: { directory: requestedRoot },
+        throw new AppError("PROJECT_NOT_FOUND", "目录不是当前格式的 CleoDoc 项目，请创建新项目。", {
+          cause: error,
         });
       }
       throw error;
@@ -178,26 +202,85 @@ export class ProjectService<
     }
   }
 
-  async status(directory: string): Promise<ProjectStatus> {
-    // Read the project status after checking its database and manuscript list.
-    // 1. Validate the project manifest and open injected storage.
-    // 2. Check storage health and release the temporary handle.
-    // 3. Count manuscript documents and return the project summary.
-    const project = await ProjectService.readProject(directory);
-    const database = await this.options.openDatabase(project.root);
-    let healthy: boolean;
-    try {
-      healthy = database.quickCheck();
-    } finally {
-      await database.close();
-    }
-    const documents = await new DocumentService(project.root).list();
-    return {
-      root: project.root,
-      manifest: project.manifest,
-      database: healthy ? "ok" : "corrupt",
-      documentCount: documents.length,
-    };
+  status(directory: string): Promise<ProjectStatus> {
+    // Inspect a project under its lock without replacing the user's active project.
+    // 1. Reuse active storage or validate facts before opening a temporary database.
+    // 2. Release temporary storage before its independent write lock.
+    // 3. Return the health and document count without publishing a runtime.
+    return this.enqueue(async () => {
+      // Inspect project health without changing the active runtime.
+      // 1. Validate the project and acquire the scoped storage.
+      // 2. Execute the requested database operation.
+      // 3. Close temporary resources before releasing ownership.
+      const project = await ProjectService.readProject(directory);
+      let healthy: boolean;
+      if (this.activeRuntime?.project.root === project.root)
+        healthy = this.activeRuntime.database.quickCheck();
+      else {
+        const lock = await this.options.acquireWriteLock(project.root);
+        let database: TStorage | undefined;
+        try {
+          await MaterialService.validateFacts(project, this.options.materials);
+          database = await this.options.openDatabase(project.root, project.manifest.id);
+          healthy = database.quickCheck();
+        } finally {
+          try {
+            await database?.close();
+          } finally {
+            await lock.close();
+          }
+        }
+      }
+      return {
+        root: project.root,
+        manifest: project.manifest,
+        database: healthy ? "ok" : "corrupt",
+        documentCount: (await new DocumentService(project.root).list()).length,
+      };
+    });
+  }
+
+  recoverDatabase(directory: string) {
+    // Rebuild derived storage only after an explicit recovery request.
+    // 1. Validate current project facts before acquiring the exclusive project lock.
+    // 2. Preserve old database files through the injected adapter and rebuild material indexes.
+    // 3. Release all temporary services without changing the active project.
+    return this.enqueue(async () => {
+      // Rebuild the derived database only after an explicit recovery request.
+      // 1. Validate the project and acquire the scoped storage.
+      // 2. Execute the requested database operation.
+      // 3. Close temporary resources before releasing ownership.
+      const project = await ProjectService.readProject(directory);
+      await MaterialService.validateFacts(project, this.options.materials);
+      if (this.options.recoverDatabase === undefined)
+        throw new AppError("FEATURE_UNAVAILABLE", "当前入口未配置数据库恢复能力。");
+      const lock = await this.options.acquireWriteLock(project.root);
+      let database: TStorage | undefined;
+      let materials: MaterialService | undefined;
+      try {
+        const recovered = await this.options.recoverDatabase(project.root, project.manifest.id);
+        database = recovered.database;
+        materials = await MaterialService.open(
+          project,
+          this.options.materials,
+          this.options.createMaterialCapabilities(project, database),
+        );
+        return {
+          backupDirectory: recovered.backupDirectory,
+          index: await materials.rebuildIndex(),
+        };
+      } finally {
+        try {
+          await materials?.close();
+        } finally {
+          try {
+            await database?.close();
+          } finally {
+            await lock.close();
+          }
+        }
+      }
+    });
   }
 
   close(): Promise<void> {

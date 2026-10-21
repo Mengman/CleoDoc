@@ -56,10 +56,18 @@ export class MaterialChunkRepository {
   constructor(private readonly projectDatabase: ProjectDatabase) {}
 
   async replaceForSource(input: ReplaceSourceChunksInput): Promise<MaterialChunk[]> {
+    // Replace source chunks without reusing an ID for changed text.
+    // 1. Validate the source revision and chunk byte ranges.
+    // 2. Preserve exact matches and remove obsolete chunks with cascading vectors.
+    // 3. Commit new chunks, FTS updates and ready status together.
     validateChunks(input.chunks);
     return await this.projectDatabase.transaction((database) => {
+      // Replace source chunks without reusing an ID for changed text.
+      // 1. Validate the source revision and chunk byte ranges.
+      // 2. Preserve exact matches and remove obsolete chunks with cascading vectors.
+      // 3. Commit new chunks, FTS updates and ready status together.
       const source = database
-        .prepare("SELECT content_hash, size FROM sources WHERE id = ? AND source_type = 'material'")
+        .prepare("SELECT content_hash, size FROM material_sources WHERE id = ?")
         .get(input.sourceId) as { content_hash: string; size: number } | undefined;
       if (source === undefined) {
         throw new AppError("MATERIAL_NOT_FOUND", "找不到要建立索引的资料。");
@@ -85,8 +93,8 @@ export class MaterialChunkRepository {
       const exactByLocation = new Map(
         existing.map((chunk) => [existingChunkKey(chunk), chunk] as const),
       );
-      const byOrdinal = new Map(existing.map((chunk) => [Number(chunk.ordinal), chunk] as const));
       const assignments = drafts.map((chunk) => {
+        // Validate and apply the scoped configuration or lifecycle operation.
         const exact = exactByLocation.get(draftChunkKey(chunk));
         if (
           exact !== undefined &&
@@ -94,14 +102,9 @@ export class MaterialChunkRepository {
           exact.content === chunk.content
         ) {
           unmatchedRowids.delete(exact.chunk_rowid);
-          return { chunk, existing: exact, projectionChanged: false };
+          return { chunk, existing: exact };
         }
-        const positional = byOrdinal.get(chunk.ordinal);
-        if (positional !== undefined && unmatchedRowids.has(positional.chunk_rowid)) {
-          unmatchedRowids.delete(positional.chunk_rowid);
-          return { chunk, existing: positional, projectionChanged: true };
-        }
-        return { chunk, existing: null, projectionChanged: false };
+        return { chunk, existing: null };
       });
 
       const temporaryOrdinalBase =
@@ -111,32 +114,13 @@ export class MaterialChunkRepository {
          SET ordinal = ?, chunker_version = ?
          WHERE chunk_rowid = ?`,
       );
-      const stageChanged = database.prepare(
-        `UPDATE material_chunks
-         SET ordinal = ?, content = ?, content_hash = ?, start_offset = ?, end_offset = ?,
-             chunker_version = ?
-         WHERE chunk_rowid = ?`,
-      );
       for (const assignment of assignments) {
         if (assignment.existing === null) continue;
-        const temporaryOrdinal = temporaryOrdinalBase + assignment.chunk.ordinal;
-        if (assignment.projectionChanged) {
-          stageChanged.run(
-            temporaryOrdinal,
-            assignment.chunk.content,
-            assignment.chunk.contentHash,
-            assignment.chunk.startOffset,
-            assignment.chunk.endOffset,
-            input.chunkerVersion,
-            assignment.existing.chunk_rowid,
-          );
-        } else {
-          stageUnchanged.run(
-            temporaryOrdinal,
-            input.chunkerVersion,
-            assignment.existing.chunk_rowid,
-          );
-        }
+        stageUnchanged.run(
+          temporaryOrdinalBase + assignment.chunk.ordinal,
+          input.chunkerVersion,
+          assignment.existing.chunk_rowid,
+        );
       }
 
       const remove = database.prepare("DELETE FROM material_chunks WHERE chunk_rowid = ?");
@@ -190,7 +174,7 @@ export class MaterialChunkRepository {
 
       database
         .prepare(
-          `UPDATE sources
+          `UPDATE material_sources
            SET parser_version = ?, chunker_version = ?, chunking_config_json = ?,
                index_status = 'ready', index_error_code = NULL, indexed_at = ?
            WHERE id = ?`,
@@ -214,15 +198,24 @@ export class MaterialChunkRepository {
   }
 
   searchExact(filter: MaterialSearchFilter, query: string, limit: number): RetrievedChunk[] {
+    // Search ready material text under the requested scope.
+    // 1. Validate the project and retrieval limit.
+    // 2. Apply optional source and revision filters in SQLite.
+    // 3. Map ranked rows into retrieved evidence.
     validateSearch(filter, limit);
+    this.projectDatabase.assertProject(filter.projectId);
     const rows = this.projectDatabase.read((database) => {
+      // Validate and apply the scoped configuration or lifecycle operation.
+      // 1. Validate the scoped inputs and current state.
+      // 2. Execute the requested operation using its existing owner.
+      // 3. Return the result or propagate the stable application error.
       return database
         .prepare(
           `SELECT kc.*, s.title AS source_title,
                   s.content_hash AS source_revision, s.updated_at AS source_updated_at
            FROM material_chunks kc
-           JOIN sources s ON s.id = kc.source_id
-           WHERE s.project_id = ? AND s.source_type = ? AND s.index_status = 'ready'
+           JOIN material_sources s ON s.id = kc.source_id
+           WHERE s.index_status = 'ready'
              AND (? IS NULL OR s.id = ?)
              AND (? IS NULL OR s.content_hash = ?)
              AND (instr(kc.content, ?) > 0 OR instr(s.title, ?) > 0)
@@ -235,8 +228,6 @@ export class MaterialChunkRepository {
            LIMIT ?`,
         )
         .all(
-          filter.projectId,
-          filter.sourceType,
           filter.sourceId ?? null,
           filter.sourceId ?? null,
           filter.sourceRevision ?? null,
@@ -253,7 +244,12 @@ export class MaterialChunkRepository {
   }
 
   searchFts(filter: MaterialSearchFilter, query: string, limit: number): RetrievedChunk[] {
+    // Search the scoped material FTS projection.
+    // 1. Validate project ownership and build trigram terms.
+    // 2. Filter ready sources and requested revisions.
+    // 3. Return ranked evidence without persisting a search record.
     validateSearch(filter, limit);
+    this.projectDatabase.assertProject(filter.projectId);
     const ftsQuery = buildFtsQuery(query);
     if (ftsQuery === null) return [];
     const rows = this.projectDatabase.read(
@@ -264,9 +260,9 @@ export class MaterialChunkRepository {
                     s.content_hash AS source_revision, s.updated_at AS source_updated_at
              FROM material_chunk_fts fts
              JOIN material_chunks kc ON kc.chunk_rowid = fts.rowid
-             JOIN sources s ON s.id = kc.source_id
+             JOIN material_sources s ON s.id = kc.source_id
              WHERE material_chunk_fts MATCH ?
-               AND s.project_id = ? AND s.source_type = ? AND s.index_status = 'ready'
+               AND s.index_status = 'ready'
                AND (? IS NULL OR s.id = ?)
                AND (? IS NULL OR s.content_hash = ?)
              ORDER BY bm25(material_chunk_fts), s.updated_at DESC, kc.ordinal
@@ -274,8 +270,6 @@ export class MaterialChunkRepository {
           )
           .all(
             ftsQuery,
-            filter.projectId,
-            filter.sourceType,
             filter.sourceId ?? null,
             filter.sourceId ?? null,
             filter.sourceRevision ?? null,
@@ -287,20 +281,25 @@ export class MaterialChunkRepository {
   }
 
   listStatus(): MaterialSourceIndexStatus[] {
+    // Read each source indexing status and chunk count.
+    // 1. Join source metadata with derived chunk counts.
+    // 2. Preserve indexing failures and version information.
+    // 3. Map nullable diagnostics into public status fields.
     return this.projectDatabase.read((database) =>
       database
         .prepare(
           `SELECT s.id AS source_id, s.title, s.index_status, s.parser_version,
                     s.chunker_version, s.indexed_at, s.index_error_code,
                     COUNT(kc.chunk_rowid) AS chunk_count
-             FROM sources s
+             FROM material_sources s
              LEFT JOIN material_chunks kc ON kc.source_id = s.id
-             WHERE s.source_type = 'material'
+
              GROUP BY s.id
              ORDER BY s.updated_at DESC`,
         )
         .all()
         .map((value) => {
+          // Read each source indexing status and chunk count.
           const row = value as Record<string, unknown>;
           return {
             sourceId: String(row.source_id),
@@ -321,10 +320,12 @@ export class MaterialChunkRepository {
     chunkerVersion: string,
     expectations: readonly SourceIndexExpectation[],
   ): Promise<void> {
+    // Mark ready indexes stale when parser, chunker or configuration changes.
     await this.projectDatabase.transaction((database) => {
+      // Mark ready indexes stale when parser, chunker or configuration changes.
       const update = database.prepare(
-        `UPDATE sources SET index_status = 'stale'
-         WHERE id = ? AND source_type = 'material' AND index_status = 'ready'
+        `UPDATE material_sources SET index_status = 'stale'
+         WHERE id = ? AND index_status = 'ready'
            AND (parser_version IS NOT ? OR chunker_version IS NOT ?
                 OR chunking_config_json IS NOT ?)`,
       );
@@ -340,12 +341,14 @@ export class MaterialChunkRepository {
   }
 
   async markFailed(sourceId: string, errorCode: string): Promise<void> {
+    // Record a failed source index without deleting source facts.
     await this.projectDatabase.write((database) => {
+      // Record a failed source index without deleting source facts.
       database
         .prepare(
-          `UPDATE sources
+          `UPDATE material_sources
            SET index_status = 'failed', index_error_code = ?
-           WHERE id = ? AND source_type = 'material'`,
+           WHERE id = ?`,
         )
         .run(errorCode, sourceId);
     });
@@ -359,6 +362,7 @@ export class MaterialChunkRepository {
 }
 
 function validateChunks(chunks: readonly MaterialChunkWrite[]): void {
+  // Validate ordered nonempty chunks and source ranges.
   for (const [index, chunk] of chunks.entries()) {
     if (
       chunk.ordinal !== index ||
@@ -390,6 +394,7 @@ function hashContent(content: string): string {
 }
 
 function buildFtsQuery(query: string): string | null {
+  // Build bounded unique FTS terms from the query text.
   const terms: string[] = [];
   const seen = new Set<string>();
   for (const segment of query.match(/[\p{Script=Han}A-Za-z0-9]+/gu) ?? []) {
@@ -418,6 +423,7 @@ function quoteFtsTerm(term: string): string {
 }
 
 function mapSearchResult(row: SearchRow): RetrievedChunk {
+  // Map one indexed chunk into retrieved evidence.
   return {
     chunkId: row.chunk_id,
     sourceId: row.source_id,
@@ -431,6 +437,7 @@ function mapSearchResult(row: SearchRow): RetrievedChunk {
 }
 
 function validateSearch(filter: MaterialSearchFilter, limit: number): void {
+  // Validate retrieval scope, model identity and result limits.
   if (filter.projectId.trim() === "" || filter.sourceType !== "material") {
     throw new AppError("VALIDATION_ERROR", "资料检索缺少有效的项目或资料类型范围。");
   }

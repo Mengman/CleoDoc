@@ -20,7 +20,15 @@ afterEach(async () => {
 });
 
 describe("MaterialChunkRepository", () => {
+  // Verify that the operation MaterialChunkRepository.
+  // 1. Prepare isolated fixtures for the stated behavior.
+  // 2. Exercise the public operation or the controlled failure.
+  // 3. Check visible results and release owned resources.
   it("keeps stable rows incrementally and invalidates only changed embeddings", async () => {
+    // Verify that the operation keeps stable rows incrementally and invalidates only changed embeddings.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const root = await mkdtemp(path.join(tmpdir(), "cleodoc-chunk-repository-test-"));
     temporaryDirectories.push(root);
     const database = await ProjectDatabase.open(root, TEST_DATABASE_OPTIONS);
@@ -36,6 +44,7 @@ describe("MaterialChunkRepository", () => {
       const initialRows = readChunkRows(database);
 
       await database.write((sqlite) => {
+        // Prepare or inspect the isolated fixture state.
         sqlite
           .prepare(
             `INSERT INTO embedding_models
@@ -63,14 +72,10 @@ describe("MaterialChunkRepository", () => {
         initialChunks[1],
       ]);
       const changedRows = readChunkRows(database);
-      expect(changedRows.map((row) => row.chunk_rowid)).toEqual(
-        initialRows.map((row) => row.chunk_rowid),
-      );
+      expect(changedRows[0]?.chunk_rowid).not.toBe(initialRows[0]?.chunk_rowid);
+      expect(changedRows[1]?.chunk_rowid).toBe(initialRows[1]?.chunk_rowid);
       expect(changedRows[0]?.content_hash).not.toBe(initialRows[0]?.content_hash);
-      expect(readEmbeddingValidity(database)).toEqual([
-        { ordinal: 0, valid: 0 },
-        { ordinal: 1, valid: 1 },
-      ]);
+      expect(readEmbeddingValidity(database)).toEqual([{ ordinal: 1, valid: 1 }]);
 
       await replace(repository, [{ ordinal: 0, content: "beta", startOffset: 6, endOffset: 10 }]);
       expect(readChunkRows(database)).toEqual([
@@ -88,13 +93,15 @@ describe("MaterialChunkRepository", () => {
 });
 
 async function insertSource(database: ProjectDatabase): Promise<void> {
+  // Prepare or inspect the isolated fixture state.
   await database.write((sqlite) => {
+    // Prepare or inspect the isolated fixture state.
     sqlite
       .prepare(
-        `INSERT INTO sources
-         (id, project_id, source_type, origin, format, title, languages_json,
+        `INSERT INTO material_sources
+         (id, origin, format, title, languages_json,
           relative_path, content_hash, size, created_at, updated_at)
-         VALUES ('source-1', 'project-1', 'material', 'paste', 'text', 'Source', '["en"]',
+         VALUES ('source-1', 'paste', 'text', 'Source', '["en"]',
                  'materials/source-1.txt', ?, 100,
                  '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
       )
@@ -111,6 +118,7 @@ async function replace(
     endOffset: number;
   }[],
 ): Promise<void> {
+  // Prepare or inspect the isolated fixture state.
   await repository.replaceForSource({
     sourceId: "source-1",
     expectedContentHash: SOURCE_HASH,
@@ -127,6 +135,7 @@ function readChunkRows(database: ProjectDatabase): Array<{
   content: string;
   content_hash: string;
 }> {
+  // Prepare or inspect the isolated fixture state.
   return database.read(
     (sqlite) =>
       sqlite
@@ -144,6 +153,7 @@ function readChunkRows(database: ProjectDatabase): Array<{
 }
 
 function countEmbeddings(database: ProjectDatabase): number {
+  // Prepare or inspect the isolated fixture state.
   return database.read(
     (sqlite) =>
       (
@@ -158,6 +168,7 @@ function readEmbeddingValidity(database: ProjectDatabase): Array<{
   ordinal: number;
   valid: number;
 }> {
+  // Prepare or inspect the isolated fixture state.
   return database.read(
     (sqlite) =>
       sqlite

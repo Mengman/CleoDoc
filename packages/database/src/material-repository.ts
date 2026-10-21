@@ -4,8 +4,6 @@ import type { ProjectDatabase } from "./project-database.js";
 
 interface SourceRow {
   id: string;
-  project_id: string;
-  source_type: "material";
   origin: MaterialSource["origin"];
   format: MaterialSource["format"];
   title: string;
@@ -22,57 +20,66 @@ export class MaterialRepository {
   constructor(private readonly projectDatabase: ProjectDatabase) {}
 
   list(): MaterialSource[] {
+    // Read material metadata from the connection-bound project.
     const rows = this.projectDatabase.read(
       (database) =>
         database
-          .prepare("SELECT * FROM sources WHERE source_type = 'material' ORDER BY updated_at DESC")
+          .prepare("SELECT * FROM material_sources ORDER BY updated_at DESC")
           .all() as unknown as SourceRow[],
     );
-    return rows.map(mapSource);
+    return rows.map((row) => mapSource(row, this.projectDatabase.projectId));
   }
 
   get(id: string): MaterialSource | null {
+    // Read one material from the connection-bound project.
     const row = this.projectDatabase.read(
       (database) =>
-        database
-          .prepare("SELECT * FROM sources WHERE id = ? AND source_type = 'material'")
-          .get(id) as SourceRow | undefined,
+        database.prepare("SELECT * FROM material_sources WHERE id = ?").get(id) as
+          SourceRow | undefined,
     );
-    return row === undefined ? null : mapSource(row);
+    return row === undefined ? null : mapSource(row, this.projectDatabase.projectId);
   }
 
   findByContentHash(contentHash: string): MaterialSource | null {
+    // Find material metadata by its unique content hash.
     const row = this.projectDatabase.read(
       (database) =>
         database
-          .prepare("SELECT * FROM sources WHERE content_hash = ? AND source_type = 'material'")
+          .prepare("SELECT * FROM material_sources WHERE content_hash = ?")
           .get(contentHash) as SourceRow | undefined,
     );
-    return row === undefined ? null : mapSource(row);
+    return row === undefined ? null : mapSource(row, this.projectDatabase.projectId);
   }
 
   findByTitle(title: string): MaterialSource | null {
+    // Find material metadata by its unique normalized title.
     const row = this.projectDatabase.read(
       (database) =>
-        database
-          .prepare("SELECT * FROM sources WHERE title = ? AND source_type = 'material'")
-          .get(title) as SourceRow | undefined,
+        database.prepare("SELECT * FROM material_sources WHERE title = ?").get(title) as
+          SourceRow | undefined,
     );
-    return row === undefined ? null : mapSource(row);
+    return row === undefined ? null : mapSource(row, this.projectDatabase.projectId);
   }
 
   async upsert(source: MaterialSource): Promise<void> {
+    // Update the derived material projection from a validated fact.
+    // 1. Reject foreign project data before any write.
+    // 2. Insert or update metadata while preserving unchanged index state.
+    // 3. Invalidate derived index metadata when the source hash changes.
+    this.projectDatabase.assertProject(source.projectId);
     await this.projectDatabase.write((database) => {
+      // Update the derived material projection from a validated fact.
+      // 1. Reject foreign project data before any write.
+      // 2. Insert or update metadata while preserving unchanged index state.
+      // 3. Invalidate derived index metadata when the source hash changes.
       database
         .prepare(
-          `INSERT INTO sources
-           (id, project_id, source_type, origin, format, title, original_file_name,
+          `INSERT INTO material_sources
+           (id, origin, format, title, original_file_name,
             languages_json, relative_path, content_hash, size,
             created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
-             project_id = excluded.project_id,
-             source_type = excluded.source_type,
              origin = excluded.origin,
              format = excluded.format,
              title = excluded.title,
@@ -81,25 +88,23 @@ export class MaterialRepository {
              relative_path = excluded.relative_path,
              content_hash = excluded.content_hash,
              size = excluded.size,
-             parser_version = CASE WHEN sources.content_hash = excluded.content_hash
-               THEN sources.parser_version ELSE NULL END,
-             chunker_version = CASE WHEN sources.content_hash = excluded.content_hash
-               THEN sources.chunker_version ELSE NULL END,
-             chunking_config_json = CASE WHEN sources.content_hash = excluded.content_hash
-               THEN sources.chunking_config_json ELSE NULL END,
-             index_status = CASE WHEN sources.content_hash = excluded.content_hash
-               THEN sources.index_status ELSE 'stale' END,
-             index_error_code = CASE WHEN sources.content_hash = excluded.content_hash
-               THEN sources.index_error_code ELSE NULL END,
-             indexed_at = CASE WHEN sources.content_hash = excluded.content_hash
-               THEN sources.indexed_at ELSE NULL END,
+             parser_version = CASE WHEN material_sources.content_hash = excluded.content_hash
+               THEN material_sources.parser_version ELSE NULL END,
+             chunker_version = CASE WHEN material_sources.content_hash = excluded.content_hash
+               THEN material_sources.chunker_version ELSE NULL END,
+             chunking_config_json = CASE WHEN material_sources.content_hash = excluded.content_hash
+               THEN material_sources.chunking_config_json ELSE NULL END,
+             index_status = CASE WHEN material_sources.content_hash = excluded.content_hash
+               THEN material_sources.index_status ELSE 'stale' END,
+             index_error_code = CASE WHEN material_sources.content_hash = excluded.content_hash
+               THEN material_sources.index_error_code ELSE NULL END,
+             indexed_at = CASE WHEN material_sources.content_hash = excluded.content_hash
+               THEN material_sources.indexed_at ELSE NULL END,
              created_at = excluded.created_at,
              updated_at = excluded.updated_at`,
         )
         .run(
           source.id,
-          source.projectId,
-          source.type,
           source.origin,
           source.format,
           source.title,
@@ -116,39 +121,42 @@ export class MaterialRepository {
 
   async remove(id: string): Promise<void> {
     await this.projectDatabase.write((database) => {
-      database.prepare("DELETE FROM sources WHERE id = ? AND source_type = 'material'").run(id);
+      database.prepare("DELETE FROM material_sources WHERE id = ?").run(id);
     });
   }
 
   async synchronize(sources: readonly MaterialSource[]): Promise<void> {
+    // Synchronize the material projection with validated portable facts.
+    // 1. Reject foreign sources and identify removed projection rows.
+    // 2. Temporarily release titles so valid title swaps do not conflict.
+    // 3. Upsert all facts while preserving unchanged chunk indexes.
+    for (const source of sources) this.projectDatabase.assertProject(source.projectId);
     await this.projectDatabase.transaction((database) => {
+      // Synchronize the material projection with validated portable facts.
+      // 1. Reject foreign sources and identify removed projection rows.
+      // 2. Temporarily release titles so valid title swaps do not conflict.
+      // 3. Upsert all facts while preserving unchanged chunk indexes.
       const ids = new Set(sources.map((source) => source.id));
-      const existing = database
-        .prepare("SELECT id FROM sources WHERE source_type = 'material'")
-        .all() as Array<{ id: string }>;
-      const releaseTitle = database.prepare(
-        "UPDATE sources SET title = ? WHERE id = ? AND source_type = 'material'",
-      );
-      const remove = database.prepare(
-        "DELETE FROM sources WHERE id = ? AND source_type = 'material'",
-      );
+      const existing = database.prepare("SELECT id FROM material_sources").all() as Array<{
+        id: string;
+      }>;
+      const releaseTitle = database.prepare("UPDATE material_sources SET title = ? WHERE id = ?");
+      const remove = database.prepare("DELETE FROM material_sources WHERE id = ?");
       for (const row of existing) {
         if (!ids.has(row.id)) {
           remove.run(row.id);
         } else {
-          releaseTitle.run(`\u0000cleodoc-projection-sync:${row.id}`, row.id);
+          releaseTitle.run(`cleodoc-projection-sync:\u0000${row.id}`, row.id);
         }
       }
 
       const upsert = database.prepare(
-        `INSERT INTO sources
-         (id, project_id, source_type, origin, format, title, original_file_name,
+        `INSERT INTO material_sources
+         (id, origin, format, title, original_file_name,
           languages_json, relative_path, content_hash, size,
           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
-           project_id = excluded.project_id,
-           source_type = excluded.source_type,
            origin = excluded.origin,
            format = excluded.format,
            title = excluded.title,
@@ -157,26 +165,24 @@ export class MaterialRepository {
            relative_path = excluded.relative_path,
            content_hash = excluded.content_hash,
            size = excluded.size,
-           parser_version = CASE WHEN sources.content_hash = excluded.content_hash
-             THEN sources.parser_version ELSE NULL END,
-           chunker_version = CASE WHEN sources.content_hash = excluded.content_hash
-             THEN sources.chunker_version ELSE NULL END,
-           chunking_config_json = CASE WHEN sources.content_hash = excluded.content_hash
-             THEN sources.chunking_config_json ELSE NULL END,
-           index_status = CASE WHEN sources.content_hash = excluded.content_hash
-             THEN sources.index_status ELSE 'stale' END,
-           index_error_code = CASE WHEN sources.content_hash = excluded.content_hash
-             THEN sources.index_error_code ELSE NULL END,
-           indexed_at = CASE WHEN sources.content_hash = excluded.content_hash
-             THEN sources.indexed_at ELSE NULL END,
+           parser_version = CASE WHEN material_sources.content_hash = excluded.content_hash
+             THEN material_sources.parser_version ELSE NULL END,
+           chunker_version = CASE WHEN material_sources.content_hash = excluded.content_hash
+             THEN material_sources.chunker_version ELSE NULL END,
+           chunking_config_json = CASE WHEN material_sources.content_hash = excluded.content_hash
+             THEN material_sources.chunking_config_json ELSE NULL END,
+           index_status = CASE WHEN material_sources.content_hash = excluded.content_hash
+             THEN material_sources.index_status ELSE 'stale' END,
+           index_error_code = CASE WHEN material_sources.content_hash = excluded.content_hash
+             THEN material_sources.index_error_code ELSE NULL END,
+           indexed_at = CASE WHEN material_sources.content_hash = excluded.content_hash
+             THEN material_sources.indexed_at ELSE NULL END,
            created_at = excluded.created_at,
            updated_at = excluded.updated_at`,
       );
       for (const source of sources) {
         upsert.run(
           source.id,
-          source.projectId,
-          source.type,
           source.origin,
           source.format,
           source.title,
@@ -193,7 +199,11 @@ export class MaterialRepository {
   }
 }
 
-function mapSource(row: SourceRow): MaterialSource {
+function mapSource(row: SourceRow, projectId: string): MaterialSource {
+  // Restore a public material source using the connection project ID.
+  // 1. Validate the ordered language array.
+  // 2. Restore the material identity and portable source metadata.
+  // 3. Return the current public schema without duplicated SQL ownership fields.
   const languages = parseStringArray(row.languages_json, "资料语言投影格式无效。");
   if (
     languages.length < 1 ||
@@ -206,8 +216,8 @@ function mapSource(row: SourceRow): MaterialSource {
   return {
     schemaVersion: 1,
     id: row.id,
-    projectId: row.project_id,
-    type: row.source_type,
+    projectId,
+    type: "material",
     origin: row.origin,
     format: row.format,
     title: row.title,
@@ -222,6 +232,7 @@ function mapSource(row: SourceRow): MaterialSource {
 }
 
 function parseStringArray(value: string, message: string): string[] {
+  // Validate a serialized string-array projection.
   let parsed: unknown;
   try {
     parsed = JSON.parse(value) as unknown;

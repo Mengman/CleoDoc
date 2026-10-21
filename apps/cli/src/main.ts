@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-import { ProjectDatabase } from "../../../packages/database/src/index.js";
+import {
+  acquireProjectWriteLock,
+  recoverProjectDatabase,
+  ProjectDatabase,
+} from "../../../packages/database/src/index.js";
 
 import { stdin as input, stdout as output } from "node:process";
 
@@ -28,6 +32,10 @@ const appState = new AppStateService();
 let commandContext: CliCommandContext | undefined;
 
 async function main(argumentsList: readonly string[]): Promise<void> {
+  // Assemble and execute the requested CLI command.
+  // 1. Load software configuration and technical adapters.
+  // 2. Resolve arguments and dispatch the selected command.
+  // 3. Report safe errors and release project resources.
   const parsed = parseArguments(argumentsList);
   if (![undefined, "help", "--help", "-h", "--version", "version"].includes(parsed.command)) {
     await initializeApplication();
@@ -92,7 +100,11 @@ async function initializeApplication(): Promise<void> {
   commandContext = {
     appState,
     projectService: new ProjectService({
-      openDatabase: (root) => ProjectDatabase.open(root, loaded.config.database),
+      openDatabase: (root, projectId) =>
+        ProjectDatabase.open(root, { ...loaded.config.database, projectId }),
+      acquireWriteLock: acquireProjectWriteLock,
+      recoverDatabase: (root, projectId) =>
+        recoverProjectDatabase(root, projectId, loaded.config.database.busyTimeoutMs),
       materials,
       createMaterialCapabilities: (project, database) =>
         createMaterialCapabilities(project, database, materials),
@@ -113,6 +125,7 @@ function getCommandContext(): CliCommandContext {
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {
+  // Validate and apply the scoped configuration or lifecycle operation.
   const appError = asAppError(error);
   process.stderr.write(`错误 [${appError.code}]：${appError.message}\n`);
   if (appError.details !== undefined) {

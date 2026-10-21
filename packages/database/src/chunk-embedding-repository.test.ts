@@ -23,24 +23,32 @@ afterEach(async () => {
 });
 
 describe("ChunkEmbeddingRepository", () => {
+  // Verify that the operation ChunkEmbeddingRepository.
+  // 1. Prepare isolated fixtures for the stated behavior.
+  // 2. Exercise the public operation or the controlled failure.
+  // 3. Check visible results and release owned resources.
   it("writes only missing embeddings and stores Float32 values as little-endian bytes", async () => {
+    // Verify that the operation writes only missing embeddings and stores Float32 values as little-endian bytes.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const { database, chunks } = await createIndexedSource();
     const repository = new ChunkEmbeddingRepository(database);
     try {
-      const pending = repository.listPending("project-1", "zh", MODEL);
+      const pending = repository.listPending("00000000-0000-4000-8000-000000000001", "zh", MODEL);
       expect(pending).toMatchObject({ totalChunks: 2 });
       expect(pending.chunks.map((chunk) => chunk.chunkId)).toEqual(
         chunks.map((chunk) => chunk.chunkId),
       );
 
       await expect(
-        repository.writeBatch("project-1", "zh", MODEL, [
+        repository.writeBatch("00000000-0000-4000-8000-000000000001", "zh", MODEL, [
           { snapshot: pending.chunks[0]!, vector: Float32Array.from([1, -2.5]) },
           { snapshot: pending.chunks[1]!, vector: Float32Array.from([3, 4]) },
         ]),
       ).resolves.toEqual({ writtenCount: 2, discardedCount: 0 });
 
-      expect(repository.listPending("project-1", "zh", MODEL)).toEqual({
+      expect(repository.listPending("00000000-0000-4000-8000-000000000001", "zh", MODEL)).toEqual({
         totalChunks: 2,
         chunks: [],
       });
@@ -76,11 +84,16 @@ describe("ChunkEmbeddingRepository", () => {
   });
 
   it("discards a result when the chunk changes after its snapshot was selected", async () => {
+    // Verify that the operation discards a result when the chunk changes after its snapshot was selected.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const { database } = await createIndexedSource();
     const embeddings = new ChunkEmbeddingRepository(database);
     const chunks = new MaterialChunkRepository(database);
     try {
-      const snapshot = embeddings.listPending("project-1", "zh", MODEL).chunks[0]!;
+      const snapshot = embeddings.listPending("00000000-0000-4000-8000-000000000001", "zh", MODEL)
+        .chunks[0]!;
       await chunks.replaceForSource({
         sourceId: "source-1",
         expectedContentHash: SOURCE_HASH,
@@ -94,23 +107,29 @@ describe("ChunkEmbeddingRepository", () => {
       });
 
       await expect(
-        embeddings.writeBatch("project-1", "zh", MODEL, [
+        embeddings.writeBatch("00000000-0000-4000-8000-000000000001", "zh", MODEL, [
           { snapshot, vector: Float32Array.from([1, 2]) },
         ]),
       ).resolves.toEqual({ writtenCount: 0, discardedCount: 1 });
       expect(countEmbeddings(database)).toBe(0);
-      expect(embeddings.listPending("project-1", "zh", MODEL).chunks).toHaveLength(2);
+      expect(
+        embeddings.listPending("00000000-0000-4000-8000-000000000001", "zh", MODEL).chunks,
+      ).toHaveLength(2);
     } finally {
       await database.close();
     }
   });
 
-  it("does not select stale sources or a different primary language", async () => {
+  it("does not select stale material_sources or a different primary language", async () => {
+    // Verify that the operation does not select stale material_sources or a different primary language.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const { database } = await createIndexedSource();
     const repository = new ChunkEmbeddingRepository(database);
     try {
       expect(
-        repository.listPending("project-1", "en", {
+        repository.listPending("00000000-0000-4000-8000-000000000001", "en", {
           modelName: "test/en",
           revision: "v1",
         }),
@@ -119,9 +138,11 @@ describe("ChunkEmbeddingRepository", () => {
         chunks: [],
       });
       await database.write((sqlite) => {
-        sqlite.prepare("UPDATE sources SET index_status = 'stale' WHERE id = 'source-1'").run();
+        sqlite
+          .prepare("UPDATE material_sources SET index_status = 'stale' WHERE id = 'source-1'")
+          .run();
       });
-      expect(repository.listPending("project-1", "zh", MODEL)).toEqual({
+      expect(repository.listPending("00000000-0000-4000-8000-000000000001", "zh", MODEL)).toEqual({
         totalChunks: 0,
         chunks: [],
       });
@@ -135,16 +156,21 @@ async function createIndexedSource(): Promise<{
   database: ProjectDatabase;
   chunks: Array<{ chunkId: string }>;
 }> {
+  // Prepare or inspect the isolated fixture state.
+  // 1. Validate the scoped inputs and current state.
+  // 2. Execute the requested operation using its existing owner.
+  // 3. Return the result or propagate the stable application error.
   const root = await mkdtemp(path.join(tmpdir(), "cleodoc-embedding-repository-test-"));
   temporaryDirectories.push(root);
   const database = await ProjectDatabase.open(root, TEST_DATABASE_OPTIONS);
   await database.write((sqlite) => {
+    // Prepare or inspect the isolated fixture state.
     sqlite
       .prepare(
-        `INSERT INTO sources
-         (id, project_id, source_type, origin, format, title, languages_json,
+        `INSERT INTO material_sources
+         (id, origin, format, title, languages_json,
           relative_path, content_hash, size, created_at, updated_at)
-         VALUES ('source-1', 'project-1', 'material', 'paste', 'text', 'Source', '["zh"]',
+         VALUES ('source-1', 'paste', 'text', 'Source', '["zh"]',
                  'materials/source-1.txt', ?, 100,
                  '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
       )
@@ -165,6 +191,7 @@ async function createIndexedSource(): Promise<{
 }
 
 function chunkingConfig(): string {
+  // Prepare or inspect the isolated fixture state.
   return JSON.stringify({
     tokenizerModelId: MODEL_ID,
     tokenizerRevision: MODEL.revision,
@@ -174,6 +201,7 @@ function chunkingConfig(): string {
 }
 
 function countEmbeddings(database: ProjectDatabase): number {
+  // Prepare or inspect the isolated fixture state.
   return database.read(
     (sqlite) =>
       (

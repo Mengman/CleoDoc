@@ -31,6 +31,7 @@ export class SqliteVectorIndex implements VectorIndex {
   ) {}
 
   static open(projectDatabase: ProjectDatabase): SqliteVectorIndex {
+    // Open the scoped native adapter with validated dependencies.
     let extensionVersion: string;
     try {
       extensionVersion = projectDatabase.read((database) => loadExtension(database));
@@ -53,11 +54,20 @@ export class SqliteVectorIndex implements VectorIndex {
     filter: VectorSearchFilter,
     limit: number,
   ): Promise<readonly VectorSearchHit[]> {
+    // Perform exact cosine retrieval over current scoped vectors.
+    // 1. Validate ownership and expected vector dimensions.
+    // 2. Filter source revision and exact embedding model identity.
+    // 3. Return ranked evidence and translate database failures.
     validateSearch(filter, limit);
+    this.projectDatabase.assertProject(filter.projectId);
     const queryBytes = encodeFloat32LittleEndian(query);
 
     try {
       return this.projectDatabase.read((database) => {
+        // Perform exact cosine retrieval over current scoped vectors.
+        // 1. Validate ownership and expected vector dimensions.
+        // 2. Filter source revision and exact embedding model identity.
+        // 3. Return ranked evidence and translate database failures.
         const expectedDimensions = findExpectedDimensions(database, filter);
         if (expectedDimensions === undefined) return [];
         if (expectedDimensions !== query.length) {
@@ -77,9 +87,8 @@ export class SqliteVectorIndex implements VectorIndex {
              JOIN embedding_models em
                ON em.embedding_model_rowid = ce.embedding_model_rowid
              JOIN material_chunks kc ON kc.chunk_rowid = ce.chunk_rowid
-             JOIN sources s ON s.id = kc.source_id
-             WHERE s.project_id = ? AND s.source_type = ?
-               AND s.index_status = 'ready'
+             JOIN material_sources s ON s.id = kc.source_id
+             WHERE s.index_status = 'ready'
                AND (? IS NULL OR s.id = ?)
                AND (? IS NULL OR s.content_hash = ?)
                AND em.model_name = ? AND em.revision = ?
@@ -90,8 +99,6 @@ export class SqliteVectorIndex implements VectorIndex {
           )
           .all(
             queryBytes,
-            filter.projectId,
-            filter.sourceType,
             filter.sourceId ?? null,
             filter.sourceId ?? null,
             filter.sourceRevision ?? null,
@@ -111,6 +118,7 @@ export class SqliteVectorIndex implements VectorIndex {
 }
 
 function loadExtension(database: DatabaseSync): string {
+  // Load sqlite-vec only while extension loading is explicitly enabled.
   database.enableLoadExtension(true);
   try {
     sqliteVec.load(database);
@@ -129,6 +137,10 @@ function findExpectedDimensions(
   database: DatabaseSync,
   filter: VectorSearchFilter,
 ): number | undefined {
+  // Read dimensions from a current scoped model vector.
+  // 1. Apply source and model identity filters.
+  // 2. Ignore stale chunk vectors and unready sources.
+  // 3. Return no dimensions when no valid indexed vector exists.
   const row = database
     .prepare(
       `SELECT vec_length(vec_f32(ce.embedding)) AS dimensions
@@ -136,9 +148,8 @@ function findExpectedDimensions(
        JOIN embedding_models em
          ON em.embedding_model_rowid = ce.embedding_model_rowid
        JOIN material_chunks kc ON kc.chunk_rowid = ce.chunk_rowid
-       JOIN sources s ON s.id = kc.source_id
-       WHERE s.project_id = ? AND s.source_type = ?
-         AND s.index_status = 'ready'
+       JOIN material_sources s ON s.id = kc.source_id
+       WHERE s.index_status = 'ready'
          AND (? IS NULL OR s.id = ?)
          AND (? IS NULL OR s.content_hash = ?)
          AND em.model_name = ? AND em.revision = ?
@@ -146,8 +157,6 @@ function findExpectedDimensions(
        LIMIT 1`,
     )
     .get(
-      filter.projectId,
-      filter.sourceType,
       filter.sourceId ?? null,
       filter.sourceId ?? null,
       filter.sourceRevision ?? null,
@@ -159,6 +168,7 @@ function findExpectedDimensions(
 }
 
 function validateSearch(filter: VectorSearchFilter, limit: number): void {
+  // Validate retrieval scope, model identity and result limits.
   if (
     filter.projectId.trim() === "" ||
     filter.sourceType !== "material" ||
@@ -173,6 +183,7 @@ function validateSearch(filter: VectorSearchFilter, limit: number): void {
 }
 
 function mapSearchHit(row: VectorSearchRow): VectorSearchHit {
+  // Validate and map one vector hit into retrieved evidence.
   const distance = Number(row.distance);
   if (!Number.isFinite(distance)) {
     throw new AppError("DATABASE_ERROR", "sqlite-vec 返回了无效的余弦距离。");

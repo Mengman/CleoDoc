@@ -1,6 +1,10 @@
 export const appErrorCodes = [
   "VALIDATION_ERROR",
   "PROJECT_NOT_FOUND",
+  "PROJECT_IN_USE",
+  "SESSION_INVALID",
+  "SESSION_NOT_FOUND",
+  "FEATURE_UNAVAILABLE",
   "PROJECT_ALREADY_EXISTS",
   "PROJECT_DIRECTORY_NOT_EMPTY",
   "PATH_OUTSIDE_PROJECT",
@@ -64,6 +68,10 @@ export function asAppError(error: unknown): AppError {
 }
 
 export function getExitCode(code: AppErrorCode): number {
+  // Map stable application errors to command exit codes.
+  // 1. Distinguish invalid input and missing project resources.
+  // 2. Preserve provider and cancellation exit semantics.
+  // 3. Use the general failure code for remaining application errors.
   switch (code) {
     case "VALIDATION_ERROR":
       return 2;

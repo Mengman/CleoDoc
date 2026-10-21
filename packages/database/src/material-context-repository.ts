@@ -29,15 +29,24 @@ export class MaterialContextRepository {
     before: number,
     after: number,
   ): MaterialChunkContext {
+    // Read bounded neighboring chunks from the current project.
+    // 1. Validate the scope and require a ready source.
+    // 2. Verify the target chunk belongs to the requested source.
+    // 3. Return ordered neighbors within the requested limits.
     validateInput(projectId, sourceId, chunkId, before, after);
+    this.projectDatabase.assertProject(projectId);
     return this.projectDatabase.read((database) => {
+      // Read bounded neighboring chunks from the current project.
+      // 1. Validate the scope and require a ready source.
+      // 2. Verify the target chunk belongs to the requested source.
+      // 3. Return ordered neighbors within the requested limits.
       const source = database
         .prepare(
           `SELECT title, index_status
-           FROM sources
-           WHERE id = ? AND project_id = ? AND source_type = 'material'`,
+           FROM material_sources
+           WHERE id = ?`,
         )
-        .get(sourceId, projectId) as SourceRow | undefined;
+        .get(sourceId) as SourceRow | undefined;
       if (source === undefined) {
         throw new AppError("MATERIAL_NOT_FOUND", "当前项目中找不到指定资料。");
       }
@@ -49,10 +58,10 @@ export class MaterialContextRepository {
         .prepare(
           `SELECT kc.source_id, kc.ordinal
            FROM material_chunks kc
-           JOIN sources s ON s.id = kc.source_id
-           WHERE kc.chunk_id = ? AND s.project_id = ? AND s.source_type = 'material'`,
+           JOIN material_sources s ON s.id = kc.source_id
+           WHERE kc.chunk_id = ?`,
         )
-        .get(chunkId, projectId) as TargetRow | undefined;
+        .get(chunkId) as TargetRow | undefined;
       if (target === undefined) {
         throw new AppError("MATERIAL_CHUNK_NOT_FOUND", "当前项目中找不到指定资料片段。");
       }
@@ -89,6 +98,7 @@ function validateInput(
   before: number,
   after: number,
 ): void {
+  // Validate source, chunk and neighbor-count input.
   if (projectId.trim() === "" || sourceId.trim() === "" || chunkId.trim() === "") {
     throw new AppError("VALIDATION_ERROR", "资料上下文查询缺少必要标识。");
   }

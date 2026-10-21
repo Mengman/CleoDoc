@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-export const PROJECT_SCHEMA_VERSION = 1 as const;
+export const PROJECT_SCHEMA_VERSION = 2 as const;
 
-export const projectManifestSchema = z.object({
+export const projectManifestSchema = z.strictObject({
+  format: z.literal("cleodoc-project"),
   schemaVersion: z.literal(PROJECT_SCHEMA_VERSION),
   id: z.uuid(),
   name: z.string().trim().min(1).max(200),

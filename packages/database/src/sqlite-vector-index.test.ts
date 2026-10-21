@@ -25,7 +25,12 @@ afterEach(async () => {
 });
 
 describe("SqliteVectorIndex", () => {
+  // Verify that the operation SqliteVectorIndex.
+  // 1. Prepare isolated fixtures for the stated behavior.
+  // 2. Exercise the public operation or the controlled failure.
+  // 3. Check visible results and release owned resources.
   it("reports extension loading failures without changing database state", () => {
+    // Verify that the operation reports extension loading failures without changing database state.
     const unavailableDatabase = {
       read() {
         throw new Error("extension unavailable");
@@ -38,15 +43,32 @@ describe("SqliteVectorIndex", () => {
   });
 
   it("loads the pinned extension, performs exact cosine search, then disables loading", async () => {
+    // Verify that the operation loads the pinned extension, performs exact cosine search, then disables loading.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const database = await createDatabase();
     try {
-      await addVector(database, "target", "project-1", MODEL_NAME, [1, 0]);
-      await addVector(database, "near", "project-1", MODEL_NAME, [0.8, 0.2]);
+      await addVector(
+        database,
+        "target",
+        "00000000-0000-4000-8000-000000000001",
+        MODEL_NAME,
+        [1, 0],
+      );
+      await addVector(
+        database,
+        "near",
+        "00000000-0000-4000-8000-000000000001",
+        MODEL_NAME,
+        [0.8, 0.2],
+      );
       const index = SqliteVectorIndex.open(database);
 
       expect(index.extensionVersion).toBe("v0.1.9");
       expect(
         database.read((sqlite) => {
+          // Prepare or inspect the isolated fixture state.
           try {
             sqlite.loadExtension(sqliteVec.getLoadablePath());
             return false;
@@ -59,7 +81,7 @@ describe("SqliteVectorIndex", () => {
       const results = await index.search(
         Float32Array.from([1, 0]),
         {
-          projectId: "project-1",
+          projectId: "00000000-0000-4000-8000-000000000001",
           sourceType: "material",
           embeddingModelName: MODEL_NAME,
           embeddingModelRevision: MODEL_REVISION,
@@ -74,16 +96,49 @@ describe("SqliteVectorIndex", () => {
     }
   });
 
-  it("excludes other projects, stale sources, stale vectors, and other models", async () => {
+  it("excludes other projects, stale material_sources, stale vectors, and other models", async () => {
+    // Verify that the operation excludes other projects, stale material_sources, stale vectors, and other models.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const database = await createDatabase();
     try {
-      await addVector(database, "valid", "project-1", MODEL_NAME, [0.9, 0.1]);
-      await addVector(database, "other-project", "project-2", MODEL_NAME, [1, 0]);
-      await addVector(database, "stale-source", "project-1", MODEL_NAME, [1, 0]);
-      await addVector(database, "stale-vector", "project-1", MODEL_NAME, [1, 0]);
-      await addVector(database, "other-model", "project-1", OTHER_MODEL_NAME, [1, 0]);
+      await addVector(
+        database,
+        "valid",
+        "00000000-0000-4000-8000-000000000001",
+        MODEL_NAME,
+        [0.9, 0.1],
+      );
+      await expect(
+        addVector(database, "other-project", "project-2", MODEL_NAME, [1, 0]),
+      ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+      await addVector(
+        database,
+        "stale-source",
+        "00000000-0000-4000-8000-000000000001",
+        MODEL_NAME,
+        [1, 0],
+      );
+      await addVector(
+        database,
+        "stale-vector",
+        "00000000-0000-4000-8000-000000000001",
+        MODEL_NAME,
+        [1, 0],
+      );
+      await addVector(
+        database,
+        "other-model",
+        "00000000-0000-4000-8000-000000000001",
+        OTHER_MODEL_NAME,
+        [1, 0],
+      );
       await database.write((sqlite) => {
-        sqlite.prepare("UPDATE sources SET index_status = 'stale' WHERE id = 'stale-source'").run();
+        // Prepare or inspect the isolated fixture state.
+        sqlite
+          .prepare("UPDATE material_sources SET index_status = 'stale' WHERE id = 'stale-source'")
+          .run();
         sqlite
           .prepare(
             `UPDATE chunk_embeddings SET content_hash = ?
@@ -96,7 +151,7 @@ describe("SqliteVectorIndex", () => {
       const results = await index.search(
         Float32Array.from([1, 0]),
         {
-          projectId: "project-1",
+          projectId: "00000000-0000-4000-8000-000000000001",
           sourceType: "material",
           embeddingModelName: MODEL_NAME,
           embeddingModelRevision: MODEL_REVISION,
@@ -110,15 +165,25 @@ describe("SqliteVectorIndex", () => {
   });
 
   it("rejects a query vector with different dimensions", async () => {
+    // Verify that the operation rejects a query vector with different dimensions.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or a controlled failure.
+    // 3. Check the observable result and release resources.
     const database = await createDatabase();
     try {
-      await addVector(database, "source", "project-1", MODEL_NAME, [1, 0]);
+      await addVector(
+        database,
+        "source",
+        "00000000-0000-4000-8000-000000000001",
+        MODEL_NAME,
+        [1, 0],
+      );
       const index = SqliteVectorIndex.open(database);
       await expect(
         index.search(
           Float32Array.from([1, 0, 0]),
           {
-            projectId: "project-1",
+            projectId: "00000000-0000-4000-8000-000000000001",
             sourceType: "material",
             embeddingModelName: MODEL_NAME,
             embeddingModelRevision: MODEL_REVISION,
@@ -133,10 +198,12 @@ describe("SqliteVectorIndex", () => {
 });
 
 async function createDatabase(): Promise<ProjectDatabase> {
+  // Prepare or inspect the isolated fixture state.
   const root = await mkdtemp(path.join(tmpdir(), "cleodoc-vector-index-test-"));
   temporaryDirectories.push(root);
   const database = await ProjectDatabase.open(root, TEST_DATABASE_OPTIONS);
   await database.write((sqlite) => {
+    // Prepare or inspect the isolated fixture state.
     const insert = sqlite.prepare(
       `INSERT INTO embedding_models
        (model_name, revision, created_at) VALUES (?, 'v1', ?)`,
@@ -154,18 +221,23 @@ async function addVector(
   modelName: string,
   vector: readonly number[],
 ): Promise<void> {
+  // Prepare or inspect the isolated fixture state.
+  // 1. Validate the scoped inputs and current state.
+  // 2. Execute the requested operation using its existing owner.
+  // 3. Return the result or propagate the stable application error.
+  database.assertProject(projectId);
   const sourceHash = sourceId.padEnd(64, "0").slice(0, 64);
   await database.write((sqlite) => {
+    // Prepare or inspect the isolated fixture state.
     sqlite
       .prepare(
-        `INSERT INTO sources
-         (id, project_id, source_type, origin, format, title, languages_json,
+        `INSERT INTO material_sources
+         (id, origin, format, title, languages_json,
           relative_path, content_hash, size, created_at, updated_at)
-         VALUES (?, ?, 'material', 'paste', 'text', ?, '["zh"]', ?, ?, 100, ?, ?)`,
+         VALUES (?, 'paste', 'text', ?, '["zh"]', ?, ?, 100, ?, ?)`,
       )
       .run(
         sourceId,
-        projectId,
         sourceId,
         `materials/${sourceId}.txt`,
         sourceHash,
@@ -182,6 +254,7 @@ async function addVector(
     chunks: [{ ordinal: 0, content: sourceId, startOffset: 0, endOffset: sourceId.length }],
   });
   await database.write((sqlite) => {
+    // Prepare or inspect the isolated fixture state.
     const row = sqlite
       .prepare("SELECT chunk_rowid, content_hash FROM material_chunks WHERE chunk_id = ?")
       .get(chunk!.chunkId) as { chunk_rowid: number; content_hash: string };

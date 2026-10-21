@@ -20,7 +20,9 @@ afterEach(async () => {
 });
 
 describe("ProjectService and DocumentService", () => {
+  // Verify that the operation ProjectService and DocumentService.
   it("creates a portable project with a healthy SQLite database", async () => {
+    // Verify that the operation creates a portable project with a healthy SQLite database.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -28,7 +30,7 @@ describe("ProjectService and DocumentService", () => {
     );
 
     const manifest = JSON.parse(
-      await readFile(path.join(project.root, "cleo.project.json"), "utf8"),
+      await readFile(path.join(project.root, ".cleo", "project.json"), "utf8"),
     ) as { name: string };
     const status = await new ProjectService(TEST_PROJECT_OPTIONS).status(project.root);
 
@@ -38,6 +40,10 @@ describe("ProjectService and DocumentService", () => {
   });
 
   it("saves, reads, lists and deletes Markdown documents", async () => {
+    // Verify that the operation saves, reads, lists and deletes Markdown documents.
+    // 1. Prepare isolated fixtures for the stated behavior.
+    // 2. Exercise the public operation or the controlled failure.
+    // 3. Check visible results and release owned resources.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),
@@ -108,6 +114,7 @@ describe("ProjectService and DocumentService", () => {
   });
 
   it("rejects paths outside manuscript and project", async () => {
+    // Verify that the operation rejects paths outside manuscript and project.
     const directory = await createTemporaryDirectory();
     const project = await new ProjectService(TEST_PROJECT_OPTIONS).create(
       path.join(directory, "novel.cleo"),

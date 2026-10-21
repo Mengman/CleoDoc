@@ -11,7 +11,7 @@ import {
 } from "../../../../packages/config/src/index.js";
 import { DesktopCredentialStore } from "./desktop-credential-store.js";
 import { ProviderService } from "../../../../packages/model-providers/src/index.js";
-import { createDesktopChatServiceOptions, DesktopChatService } from "./desktop-chat-service.js";
+import { DesktopChatService } from "./desktop-chat-service.js";
 import { DesktopLlmSettingsService } from "./desktop-llm-settings.js";
 import { DesktopProjectRuntime, toDesktopOperationError } from "./desktop-project-runtime.js";
 import { createDesktopMaterialServiceOptions } from "./desktop-material-service-options.js";
@@ -113,15 +113,13 @@ async function startDesktop(): Promise<void> {
   const projectRuntime = new DesktopProjectRuntime({
     appStateService,
     busyTimeoutMs: loadedConfig.config.database.busyTimeoutMs,
-    chat: createDesktopChatServiceOptions(),
     materials: createDesktopMaterialServiceOptions(
       loadedConfig.config,
       path.resolve(path.dirname(defaultConfigPath), ".."),
     ),
-    provider: providerService,
   });
   const llmSettings = new DesktopLlmSettingsService(providerService);
-  const desktopChat = new DesktopChatService(projectRuntime);
+  const desktopChat = new DesktopChatService();
   let restoreError: { code: string; message: string } | undefined;
   try {
     await projectRuntime.restorePreviousProject();

@@ -1,17 +1,13 @@
 import path from "node:path";
+import { SessionStore } from "../../../../packages/agent/src/session-store.js";
 
-import {
-  ChatService,
-  ConversationHistoryService,
-  type ChatServiceOptions,
-} from "../../../../packages/agent/src/index.js";
 import { AppStateService } from "../../../../packages/config/src/index.js";
+import { AppError, asAppError } from "../../../../packages/contracts/src/index.js";
 import {
-  AppError,
-  asAppError,
-  type ModelMessageSender,
-} from "../../../../packages/contracts/src/index.js";
-import { ProjectDatabase } from "../../../../packages/database/src/index.js";
+  acquireProjectWriteLock,
+  recoverProjectDatabase,
+  ProjectDatabase,
+} from "../../../../packages/database/src/index.js";
 import { createMaterialCapabilities } from "../../../../packages/material/src/index.js";
 import type { MaterialServiceOptions } from "../../../../packages/material/src/material-types.js";
 import {
@@ -32,19 +28,11 @@ import {
 export type DesktopProjectTaskContext = ProjectTaskContext;
 export type DesktopProjectTask<T> = ProjectTask<T>;
 
-export interface DesktopProjectChatContext {
-  readonly projectId: string;
-  readonly signal: AbortSignal;
-  readonly chat: Pick<ChatService, "createConversation" | "send">;
-  readonly conversations: Pick<ConversationHistoryService, "getConversation" | "getRecentHistory">;
-}
-
 export type DesktopMaterialImportTaskResult = MaterialImportWithIndexResult;
 
 interface DesktopProjectServices {
   readonly documentCount: number;
-  readonly conversations: ConversationHistoryService;
-  readonly chat: ChatService;
+  readonly sessions: SessionStore;
   readonly watcherError?: unknown;
   close(): Promise<void>;
 }
@@ -54,9 +42,7 @@ type ActiveProject = ProjectRuntime<ProjectDatabase, DesktopProjectServices>;
 export interface DesktopProjectRuntimeOptions {
   readonly busyTimeoutMs: number;
   readonly appStateService?: AppStateService;
-  readonly chat: Omit<ChatServiceOptions, "database">;
   readonly materials: MaterialServiceOptions;
-  readonly provider: ModelMessageSender;
 }
 
 export class DesktopProjectRuntime {
@@ -66,11 +52,15 @@ export class DesktopProjectRuntime {
   private manuscriptDocumentsChangedListener:
     ((event: ManuscriptDocumentsChangedEvent) => void) | undefined;
 
-  constructor(private readonly options: DesktopProjectRuntimeOptions) {
+  constructor(options: DesktopProjectRuntimeOptions) {
     // Inject technical adapters and window-state persistence into the project lifecycle.
     this.appStateService = options.appStateService ?? new AppStateService();
     this.projectService = new ProjectService({
-      openDatabase: (root) => ProjectDatabase.open(root, { busyTimeoutMs: options.busyTimeoutMs }),
+      openDatabase: (root, projectId) =>
+        ProjectDatabase.open(root, { busyTimeoutMs: options.busyTimeoutMs, projectId }),
+      acquireWriteLock: acquireProjectWriteLock,
+      recoverDatabase: (root, projectId) =>
+        recoverProjectDatabase(root, projectId, options.busyTimeoutMs),
       materials: options.materials,
       createMaterialCapabilities: (project, database) =>
         createMaterialCapabilities(project, database, options.materials),
@@ -159,12 +149,23 @@ export class DesktopProjectRuntime {
     await this.projectService.close();
   }
 
-  listConversations() {
-    return this.requireActiveProject().services!.conversations.listConversations();
+  listConversations(): { id: string; title: string | null }[] {
+    throw chatUnavailable();
   }
 
-  getRecentConversationHistory(conversationId: string) {
-    return this.requireActiveProject().services!.conversations.getRecentHistory(conversationId, 20);
+  getRecentConversationHistory(_sessionId: string): {
+    conversation: { id: string; title: string | null };
+    messages: {
+      id: string;
+      role: "user" | "assistant";
+      content: string;
+      reasoningContent?: string;
+      sequence: number;
+      createdAt: string;
+    }[];
+  } {
+    void _sessionId;
+    throw chatUnavailable();
   }
 
   listManuscriptDocuments() {
@@ -236,21 +237,6 @@ export class DesktopProjectRuntime {
     return active.startTask(() => active.documents.readReadableDocument(relativePath)).promise;
   }
 
-  runChatTask<T>(operation: (context: DesktopProjectChatContext) => Promise<T>): Promise<T> {
-    // Run one chat use case against services owned by the current project session.
-    const active = this.requireActiveProject();
-    const task = this.startTask(async ({ projectId, signal }) => {
-      // Bind the legacy chat operation to the active project services.
-      return operation({
-        projectId,
-        signal,
-        chat: active.services!.chat,
-        conversations: active.services!.conversations,
-      });
-    });
-    return task.promise;
-  }
-
   private publishState(runtime: ActiveProject): DesktopProjectState {
     // Publish an initial watcher failure after the project becomes active.
     const error = runtime.services!.watcherError;
@@ -263,14 +249,14 @@ export class DesktopProjectRuntime {
   }
 
   private async createProjectServices(runtime: ActiveProject): Promise<DesktopProjectServices> {
-    // Bind legacy chat and window notifications to the project prepared by ProjectService.
-    // 1. Open chat using the supplied runtime and read initial document projections.
+    // Bind window notifications to the project prepared by ProjectService.
+    // 1. Use the supplied runtime to read initial document projections.
     // 2. Subscribe to material history and manuscript changes for the active runtime only.
-    // 3. Return host resource cleanup, releasing chat if preparation fails.
-    const chat = await ChatService.open(
-      runtime,
-      { database: { busyTimeoutMs: this.options.busyTimeoutMs }, ...this.options.chat },
-      { provider: this.options.provider },
+    // 3. Return host resource cleanup, releasing subscriptions if preparation fails.
+    const sessions = await SessionStore.open(
+      runtime.project.root,
+      runtime.project.manifest.id,
+      runtime.signal,
     );
     let unsubscribeImports = (): void => undefined;
     let stopManuscriptWatcher = (): void => undefined;
@@ -306,19 +292,15 @@ export class DesktopProjectRuntime {
       }
       return {
         documentCount: documents.length,
-        chat,
-        conversations: new ConversationHistoryService(
-          runtime.database,
-          runtime.project.manifest.id,
-        ),
+        sessions,
         ...(watcherError === undefined ? {} : { watcherError }),
         async close() {
-          // Stop window subscriptions before releasing the legacy chat adapter.
+          // Stop window subscriptions before releasing the project.
           unsubscribeImports();
           try {
             stopManuscriptWatcher();
           } finally {
-            await chat.close();
+            await sessions.close();
           }
         },
       };
@@ -327,7 +309,7 @@ export class DesktopProjectRuntime {
       try {
         stopManuscriptWatcher();
       } finally {
-        await chat.close();
+        await sessions.close();
       }
       throw error;
     }
@@ -344,4 +326,11 @@ export class DesktopProjectRuntime {
 export function toDesktopOperationError(error: unknown): { code: string; message: string } {
   const appError = asAppError(error);
   return { code: appError.code, message: appError.message };
+}
+
+function chatUnavailable(): AppError {
+  return new AppError(
+    "FEATURE_UNAVAILABLE",
+    "聊天存储已切换为 pi Session，Desktop 聊天入口将在 M5 接入。",
+  );
 }

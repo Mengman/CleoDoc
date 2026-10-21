@@ -49,7 +49,6 @@ interface CandidateRow {
 
 interface CurrentChunkRow {
   chunk_rowid: number;
-  project_id: string;
   source_content_hash: string;
   chunk_content_hash: string;
   chunking_config_json: string | null;
@@ -65,6 +64,11 @@ export class ChunkEmbeddingRepository {
     language: MaterialSourceLanguage,
     model: EmbeddingModelIdentity,
   ): PendingChunkEmbeddingSet {
+    // Select current material chunks missing vectors for one model.
+    // 1. Enforce the connection-bound project identity.
+    // 2. Select ready chunks for the primary language and exact model revision.
+    // 3. Return snapshots for safe asynchronous embedding writes.
+    this.projectDatabase.assertProject(projectId);
     const rows = this.projectDatabase.read(
       (database) =>
         database
@@ -75,18 +79,18 @@ export class ChunkEmbeddingRepository {
                     s.chunking_config_json,
                     ce.content_hash AS embedding_content_hash
              FROM material_chunks kc
-             JOIN sources s ON s.id = kc.source_id
+             JOIN material_sources s ON s.id = kc.source_id
              LEFT JOIN embedding_models em
                ON em.model_name = ? AND em.revision = ?
              LEFT JOIN chunk_embeddings ce
                ON ce.chunk_rowid = kc.chunk_rowid
               AND ce.embedding_model_rowid = em.embedding_model_rowid
-             WHERE s.project_id = ? AND s.source_type = 'material'
+             WHERE 1 = 1
                AND s.index_status = 'ready'
                AND json_extract(s.languages_json, '$[0]') = ?
              ORDER BY s.updated_at DESC, kc.ordinal`,
           )
-          .all(model.modelName, model.revision, projectId, language) as unknown as CandidateRow[],
+          .all(model.modelName, model.revision, language) as unknown as CandidateRow[],
     );
 
     const chunks = rows
@@ -105,24 +109,29 @@ export class ChunkEmbeddingRepository {
     language: MaterialSourceLanguage,
     model: EmbeddingModelIdentity,
   ): readonly SourceEmbeddingCoverage[] {
+    // Read embedding coverage for the scoped model and language.
+    // 1. Enforce project ownership before querying.
+    // 2. Count vectors whose hashes match current chunks.
+    // 3. Return transient coverage per source.
+    this.projectDatabase.assertProject(projectId);
     return this.projectDatabase.read((database) =>
       database
         .prepare(
           `SELECT s.id AS source_id,
                   SUM(CASE WHEN ce.content_hash = kc.content_hash THEN 1 ELSE 0 END)
                     AS embedded_chunks
-           FROM sources s
+           FROM material_sources s
            LEFT JOIN material_chunks kc ON kc.source_id = s.id
            LEFT JOIN embedding_models em
              ON em.model_name = ? AND em.revision = ?
            LEFT JOIN chunk_embeddings ce
              ON ce.chunk_rowid = kc.chunk_rowid
             AND ce.embedding_model_rowid = em.embedding_model_rowid
-           WHERE s.project_id = ? AND s.source_type = 'material'
+           WHERE 1 = 1
              AND json_extract(s.languages_json, '$[0]') = ?
            GROUP BY s.id`,
         )
-        .all(model.modelName, model.revision, projectId, language)
+        .all(model.modelName, model.revision, language)
         .map((value) => {
           const row = value as Record<string, unknown>;
           return {
@@ -139,26 +148,35 @@ export class ChunkEmbeddingRepository {
     model: EmbeddingModelIdentity,
     writes: readonly ChunkEmbeddingWrite[],
   ): Promise<ChunkEmbeddingWriteResult> {
+    // Commit only current embedding results.
+    // 1. Validate project identity, vectors and batch dimensions.
+    // 2. Discard snapshots whose source, chunk, language or configuration changed.
+    // 3. Store valid vectors atomically under the exact model identity.
+    this.projectDatabase.assertProject(projectId);
     validateWrites(writes);
     if (writes.length === 0) return { writtenCount: 0, discardedCount: 0 };
 
     return await this.projectDatabase.transaction((database) => {
+      // Commit only current embedding results.
+      // 1. Validate project identity, vectors and batch dimensions.
+      // 2. Discard snapshots whose source, chunk, language or configuration changed.
+      // 3. Store valid vectors atomically under the exact model identity.
       const currentStatement = database.prepare(
-        `SELECT kc.chunk_rowid, s.project_id,
+        `SELECT kc.chunk_rowid,
                 s.content_hash AS source_content_hash,
                 kc.content_hash AS chunk_content_hash,
                 s.chunking_config_json,
                 json_extract(s.languages_json, '$[0]') AS primary_language,
                 s.index_status
          FROM material_chunks kc
-         JOIN sources s ON s.id = kc.source_id
+         JOIN material_sources s ON s.id = kc.source_id
          WHERE kc.chunk_id = ? AND kc.source_id = ?`,
       );
       const valid: Array<{ write: ChunkEmbeddingWrite; chunkRowid: number }> = [];
       for (const write of writes) {
         const current = currentStatement.get(write.snapshot.chunkId, write.snapshot.sourceId) as
           CurrentChunkRow | undefined;
-        if (!isCurrent(current, projectId, language, write.snapshot)) continue;
+        if (!isCurrent(current, language, write.snapshot)) continue;
         valid.push({ write, chunkRowid: Number(current.chunk_rowid) });
       }
 
@@ -196,6 +214,7 @@ export class ChunkEmbeddingRepository {
 }
 
 function mapPendingChunk(row: CandidateRow, chunkingConfigJson: string): PendingChunkEmbedding {
+  // Build an immutable embedding-input snapshot from a current row.
   return {
     chunkId: row.chunk_id,
     sourceId: row.source_id,
@@ -208,13 +227,12 @@ function mapPendingChunk(row: CandidateRow, chunkingConfigJson: string): Pending
 
 function isCurrent(
   current: CurrentChunkRow | undefined,
-  projectId: string,
   language: MaterialSourceLanguage,
   snapshot: PendingChunkEmbedding,
 ): current is CurrentChunkRow {
+  // Check the source revision, chunk hash, language and chunking configuration.
   return (
     current !== undefined &&
-    current.project_id === projectId &&
     current.index_status === "ready" &&
     current.primary_language === language &&
     current.source_content_hash === snapshot.sourceContentHash &&
@@ -224,6 +242,7 @@ function isCurrent(
 }
 
 function validateWrites(writes: readonly ChunkEmbeddingWrite[]): void {
+  // Validate vector payloads and consistent dimensions within one batch.
   for (const write of writes) {
     assertFloat32Vector(write.vector);
   }
@@ -234,6 +253,7 @@ function validateWrites(writes: readonly ChunkEmbeddingWrite[]): void {
 }
 
 function ensureModel(database: DatabaseSync, model: EmbeddingModelIdentity): number {
+  // Find or create the exact embedding model revision.
   const existing = database
     .prepare(
       `SELECT embedding_model_rowid FROM embedding_models
@@ -258,6 +278,7 @@ function ensureEmbeddingDimensions(
   modelRowid: number,
   dimensions: number,
 ): void {
+  // Reject vectors inconsistent with the stored model dimensions.
   const existing = database
     .prepare(
       `SELECT length(embedding) AS byte_length
