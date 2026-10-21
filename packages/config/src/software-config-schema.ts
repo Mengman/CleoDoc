@@ -79,15 +79,9 @@ export const softwareConfigSchema = z
         maxToolRounds: positiveInteger,
         compaction: z
           .object({
-            summaryTargetRatio: positiveRatio,
-            summaryTargetMinTokens: positiveInteger,
-            summaryTargetMaxTokens: positiveInteger,
-            segmentSummaryMaxTokens: positiveInteger,
-            segmentPayloadTargetRatio: positiveRatio,
-            splitSearchWindowRatio: positiveRatio,
-            resultMinLimitTokens: positiveInteger,
-            resultMaxLimitTokens: positiveInteger,
-            resultTargetMultiplier: positiveInteger,
+            enabled: z.boolean(),
+            reserveTokens: positiveInteger,
+            keepRecentTokens: z.number().int().nonnegative(),
           })
           .strict(),
       })
@@ -127,31 +121,12 @@ export const softwareConfigSchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    // Validate and apply the scoped configuration or lifecycle operation.
-    // 1. Validate the scoped inputs and current state.
-    // 2. Execute the requested operation using its existing owner.
-    // 3. Return the result or propagate the stable application error.
+    // Reject reversed legacy context display thresholds while the old UI still uses them.
     if (value.context.softCompactionRatio >= value.context.hardCompactionRatio) {
       context.addIssue({
         code: "custom",
         message: "softCompactionRatio 必须小于 hardCompactionRatio。",
         path: ["context", "softCompactionRatio"],
-      });
-    }
-    if (
-      value.agent.compaction.summaryTargetMinTokens > value.agent.compaction.summaryTargetMaxTokens
-    ) {
-      context.addIssue({
-        code: "custom",
-        message: "摘要目标最小值不能超过最大值。",
-        path: ["agent", "compaction", "summaryTargetMinTokens"],
-      });
-    }
-    if (value.agent.compaction.resultMinLimitTokens > value.agent.compaction.resultMaxLimitTokens) {
-      context.addIssue({
-        code: "custom",
-        message: "压缩结果最小限制不能超过最大限制。",
-        path: ["agent", "compaction", "resultMinLimitTokens"],
       });
     }
   });

@@ -1,5 +1,4 @@
 import path from "node:path";
-import { SessionStore } from "../../../../packages/agent/src/session-store.js";
 
 import { AppStateService } from "../../../../packages/config/src/index.js";
 import { AppError, asAppError } from "../../../../packages/contracts/src/index.js";
@@ -32,7 +31,6 @@ export type DesktopMaterialImportTaskResult = MaterialImportWithIndexResult;
 
 interface DesktopProjectServices {
   readonly documentCount: number;
-  readonly sessions: SessionStore;
   readonly watcherError?: unknown;
   close(): Promise<void>;
 }
@@ -253,11 +251,6 @@ export class DesktopProjectRuntime {
     // 1. Use the supplied runtime to read initial document projections.
     // 2. Subscribe to material history and manuscript changes for the active runtime only.
     // 3. Return host resource cleanup, releasing subscriptions if preparation fails.
-    const sessions = await SessionStore.open(
-      runtime.project.root,
-      runtime.project.manifest.id,
-      runtime.signal,
-    );
     let unsubscribeImports = (): void => undefined;
     let stopManuscriptWatcher = (): void => undefined;
     try {
@@ -292,25 +285,15 @@ export class DesktopProjectRuntime {
       }
       return {
         documentCount: documents.length,
-        sessions,
         ...(watcherError === undefined ? {} : { watcherError }),
         async close() {
-          // Stop window subscriptions before releasing the project.
           unsubscribeImports();
-          try {
-            stopManuscriptWatcher();
-          } finally {
-            await sessions.close();
-          }
+          stopManuscriptWatcher();
         },
       };
     } catch (error) {
       unsubscribeImports();
-      try {
-        stopManuscriptWatcher();
-      } finally {
-        await sessions.close();
-      }
+      stopManuscriptWatcher();
       throw error;
     }
   }

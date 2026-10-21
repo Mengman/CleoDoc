@@ -8,7 +8,7 @@
 
 **状态：原后续开发计划暂停。** 自 2026-10-20 起，暂不继续下文 v0.3 剩余任务、v0.4 和后续候选能力，优先讨论以 pi Agent 框架替代自研 Agent Loop、工具执行和上下文压缩等通用机制，让 CleoDoc 集中维护文档处理、UI 与本地 RAG。
 
-当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进改造；M0～M2 已提交；M3 工具与授权代码已完成；旧 SQL 对话和执行链已移除，生产模型与 Desktop 聊天等待 M4/M5 接入。
+当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进改造；M0～M3 已提交，M3 提交为 `eebbae4`；M4 服务层已实现、待用户检查，真实模型验收尚未执行；旧 SQL 对话和执行链已移除，Desktop 聊天等待 M5 接入。
 
 当前已确认使用 pi-coding-agent SDK 承接 Session、JSONL、上下文压缩与模型接入，复用其底层 Agent Loop 和工具执行；不兼容旧项目，不建设旧数据转换、双写或旧项目升级路径。本次数据库直接重构，抛弃所有遗留数据库数据，删除历史 Schema 升级链路，不编写迁移、转换或回填逻辑。新项目格式为 v2、数据库基线为 v1；M2 已删除旧 SQL 会话和升级链路，字段见数据库与项目存储设计。
 
@@ -20,20 +20,20 @@
 
 技术边界见[迁移设计](./PI_AGENT_MIGRATION_DESIGN.md#8-实施阶段与验收)。本节维护执行状态，第 0.2 节列出用户可检查的里程碑成果。
 
-| 阶段     | 交付内容                                                                                                                      | 当前状态                                                                       |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| 架构审核 | 六边形、project 业务切片、集中 agent-tools、事件状态归属                                                                      | 已通过。                                                                       |
-| 技术细化 | 模块依赖、端口、数据归属、改造顺序、验收门                                                                                    | 已按里程碑逐步实施；剩余能力见 M4～M7。                                        |
-| M0       | 锁定 pi 制品，SDK/JSONL/权限与 Electron 最小验证                                                                              | 已提交 `3fbcc28`；用户已授权继续 M1，结果见第 0.4 节。                         |
-| M1       | filesystem 抽取、material 统一命名、project 用例与 Runtime 生命周期                                                           | 已提交 `c963398`；用户已授权进入 M2，交付见第 0.5 节。                         |
-| M2       | 数据库直接重构、删除历史升级链路、原生 pi Session 与元数据、指令存储、项目独占写入；删除独立 Conversation 层与 ModelCall 审计 | 已提交 `30b8e48`；`npm run test:m2` 验证新存储，生产对话接入等待 M4/M5。       |
-| M3       | 集中工具、单次授权对象保存 args、无参 getAuthKey()、消息模板、公共目录检查与三种决定                                          | 代码已完成；`npm run test:m3` 验证集中工具与授权，正式 UI 在 M5 接入。 |
-| M4       | pi Session、模型配置、主笔上下文、同 Session 压缩与完整历史投影，删除旧 Session 分段语义                                      | 待开始。                                                                       |
-| M5       | Desktop 接线、事件投影、操作类型/对象/范围及三选一审批、完整项目生命周期                                                      | 待开始；可见 UI 范围在实施前明确。                                             |
-| M6       | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界                                                      | 待开始；服务尚未选择。                                                         |
-| M7       | 删除旧机制、model-providers 与 CLI，安装包验收                                                                                | 待开始。                                                                       |
+| 阶段     | 交付内容                                                                                                                      | 当前状态                                                                     |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 架构审核 | 六边形、project 业务切片、集中 agent-tools、事件状态归属                                                                      | 已通过。                                                                     |
+| 技术细化 | 模块依赖、端口、数据归属、改造顺序、验收门                                                                                    | 已按里程碑逐步实施；剩余能力见 M4～M7。                                      |
+| M0       | 锁定 pi 制品，SDK/JSONL/权限与 Electron 最小验证                                                                              | 已提交 `3fbcc28`；用户已授权继续 M1，结果见第 0.4 节。                       |
+| M1       | filesystem 抽取、material 统一命名、project 用例与 Runtime 生命周期                                                           | 已提交 `c963398`；用户已授权进入 M2，交付见第 0.5 节。                       |
+| M2       | 数据库直接重构、删除历史升级链路、原生 pi Session 与元数据、指令存储、项目独占写入；删除独立 Conversation 层与 ModelCall 审计 | 已提交 `30b8e48`；`npm run test:m2` 验证新存储，生产对话接入等待 M4/M5。     |
+| M3       | 集中工具、单次授权对象保存 args、无参 getAuthKey()、消息模板、公共目录检查与三种决定                                          | 已提交 `eebbae4`；`npm run test:m3` 验证集中工具与授权，正式 UI 在 M5 接入。 |
+| M4       | pi Session、模型配置、主笔上下文、同 Session 压缩与完整历史投影，删除旧 Session 分段语义                                      | 已实现、待检查；`npm run test:m4`，真实供应商/GGUF 待验收。                  |
+| M5       | Desktop 接线、事件投影、操作类型/对象/范围及三选一审批、完整项目生命周期                                                      | 待开始；可见 UI 范围在实施前明确。                                           |
+| M6       | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界                                                      | 待开始；服务尚未选择。                                                       |
+| M7       | 删除旧机制、model-providers 与 CLI，安装包验收                                                                                | 待开始。                                                                     |
 
-M0～M2 已提交；M3 代码已完成。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。Web 未落实时如需缩减交付范围，应明确调整计划，不能直接勾选完成。
+M0～M3 已提交；M4 服务层已实现、待检查。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。Web 未落实时如需缩减交付范围，应明确调整计划，不能直接勾选完成。
 
 ### 0.2 里程碑交付与检查方式
 
@@ -74,6 +74,8 @@ M0～M4 先通过可重复运行的开发验证入口检查 SDK、业务和数�
 - **依赖**：M0～M2。先用测试交互桥接验证决定，正式 Desktop 三选一交互在 M5 验收。
 
 #### M4：主笔对话完整运行在 pi 上
+
+状态：服务层已实现、待用户检查；专项入口 `npm run test:m4`，真实模型入口 `npm run validate:m4`。Desktop 仍在 M5 接入。
 
 - **交付**：agent 的 pi 适配、project 的 Session 用例、模型与凭据接入、主笔指令、原生压缩及完整历史投影。
 - **检查**：使用配置中明确选择的真实模型，完成“读取资料 → RAG 查询 → 生成正文 → 授权写入”；多次压缩后继续对话，退出重开查看完整历史；再检查取消、模型不可用和凭据错误。
@@ -172,7 +174,7 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 
 - 数据库直接建立 v1，只有 database_meta 与资料索引；旧对话、压缩、模型审计、指令历史 Repository 和历史 migration 已删除。项目清单迁至 .cleo/project.json，format=cleodoc-project、schemaVersion=2。
 - ProjectService 通过注入取得跨进程独占锁，关闭所有任务/宿主/数据库后最后释放；旧项目不改写，缺库先核验事实再建库，坏库只在显式恢复时保留原件后重建。
-- 指令为安装 system.md、用户自选完整替代文件、单份项目 INSTRUCTIONS.md；不建历史与数据库副本。SessionStore 复用原生 SessionManager，校验、隔离、移动恢复与文件同步已接入。
+- 指令为安装 system.md、用户自选完整替代文件、单份项目 INSTRUCTIONS.md；不建历史与数据库副本。原生 SessionManager 负责持久化，校验、隔离、移动恢复与文件同步已接入；M4 调整为 PiSessions 直接使用，删除中间存储管理层。
 - 为删除 SQL 依赖，旧 Loop/压缩/Tool Runtime 及对应旧语义测试在本阶段一并移除；M3 建设 pi 工具，M4 组装生产运行，M5 接回 Desktop。现有 Desktop 布局不变，旧聊天入口明确返回 FEATURE_UNAVAILABLE；CLI 聊天停用，不新增 CLI 能力。model-providers 暂供现有模型设置使用，M4/M7 替换清理。
 - 验证：`npm run test:m2` 覆盖 20 个专项用例；全量 49 个文件、202 个测试通过。format:check、lint、typecheck、Core 构建、Desktop 构建与现有 Electron/pi 六项验证均通过。AGENTS.md 未改动。
 - 检查入口与边界见数据库设计末节。专项测试使用真实 SDK 与 SQLite、fake 模型，不代替真实供应商、安装版或断电验收。
@@ -185,6 +187,18 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 - 正文保存增加 expectedContentHash 前置条件、应用内写队列和提交前复检；Markdown 可写、TXT 只读。批准不能绕过目录、符号链接与并发版本检查，提交后取消按已保存结果返回。
 - 验证：29 个 M3 专项用例通过；全量 52 个文件、231 个测试通过。format:check、lint、typecheck、Core 构建和 Desktop 构建通过；AGENTS.md 未改动。
 - 工具接入清单、源码关系与验收入口见 [工具接入与授权](./TOOL_CALL_DESIGN.md)。专项验证采用真实 SDK/SQLite 与 fake 模型，不新增 Desktop 可见 UI，不提前接入真实模型或 Web。
+
+### M4 实施记录（待检查）
+
+- project 的 ChatService 集中 Session 业务；agent 的 PiSessions、createConfiguredAgentSession 和 pi-model 接入原生运行、明确模型与内存凭据。新的对话链路不调用旧 Provider 或 SQL 消息存储。
+- PiSessions 直接使用原生 SessionManager，删除 SessionStore，文件校验独立为函数。一个 Map 缓存原生 manager/agent 和每条 Session 的运行状态；跨 Session 并行，同一 Session 操作互斥。环境更新使用原生接口，复用实例；项目关闭和闲置回收释放空闲对象，空白 Session 不落盘。
+- 每轮读取当前指令并固定配置；工具列表在 createAgentSession 中显式注册和启用。同一 Session 仅一个生成/压缩操作，正文写入按文件排队并核对版本；取消和关闭等待原生空闲与保存检查。
+- 手动、阈值和溢出压缩走 pi；先采用 pi 默认摘要实现，不增加压缩扩展或额外工具结果投影。完整当前分支历史从原生条目投影，不再保留旧 Conversation/分段 Session 契约。
+- agent.compaction 改为原生 enabled/reserveTokens/keepRecentTokens；旧分段摘要参数删除。旧 context 预算字段暂供历史 UI/CLI，新的 pi 链路不读取，M7 清理。
+- 真实模型入口只操作合成样例，先要求进程凭据和明确的样例写入批准。本次未提供开发验证凭据，尚未执行真实供应商/GGUF 验收，不代替用户勾选通过。
+- 重写阶段验证：M4 专项覆盖 35 个用例，全量 55 个文件、262 个测试通过；format:check、lint、typecheck、Core 构建、Desktop 构建通过。真实模型入口在缺少凭据时按预期拒绝，未发起远程请求。AGENTS.md 未改动。
+- 后续精简：流适配改为 sanitizePiStreamErrors，仅脱敏错误并保留部分输出；请求超时、输出限制和取消复用原生能力。25 个对话相关回归通过，涵盖首次/复用实例的请求超时、原生输出上限、错误正文保留、取消和压缩；格式、lint、类型检查及 Core/Desktop 构建通过。
+- 代码位置、注册流程、故障语义和验收步骤见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
 
 ## 1. 版本策略
 

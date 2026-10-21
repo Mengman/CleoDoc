@@ -1,6 +1,6 @@
 # CleoDoc 数据库与项目存储设计
 
-> **状态：M2 已提交 `30b8e48`。** 新项目格式 v2、数据库基线 v1；旧 SQL 对话存储已移除。Desktop 聊天暂时停用，原生 pi 运行与界面接入分别在 M4、M5 完成。
+> **状态：M2 已提交 `30b8e48`。** 新项目格式 v2、数据库基线 v1；旧 SQL 对话存储已移除。Desktop 聊天暂时停用，M4 pi 运行服务层已实现、真实模型待验收；界面接入在 M5。
 >
 > 范围与阶段见[开发计划](./DEVELOPMENT_PLAN.md#02-里程碑交付与检查方式)，SDK、Session 和授权边界见[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)。本次不兼容旧项目，不迁移、转换、回填或自动删除遗留数据。
 
@@ -333,10 +333,10 @@ M2 不增加指令历史备份/恢复、新文档格式、知识图、跨 Sessio
 
 - `packages/database/src/project-storage.test.ts`：新表集合、项目归属、拒绝旧库/异构库且原目录零写入、一致性备份、跨进程占用与进程死亡释放。
 - `packages/project/src/project-storage.test.ts`：新项目生命周期、单份项目指令及过期覆盖拒绝、索引失败保留事实、显式恢复保留坏库、无效事实阻止建库。
-- `packages/agent/src/session-store.test.ts`：原生多轮/改名/取消/压缩/重开/移动、分支历史与模型上下文、损坏/异项目/重复 ID 拒绝、保存失败停止实例、指令快照。
+- `packages/agent/src/session-files.test.ts`：原生多轮/改名/取消/压缩/重开/移动、分支历史与模型上下文、损坏/异项目/重复 ID 拒绝、保存失败停止实例、指令快照。
 - `packages/config/src/system-instructions.test.ts`：安装默认、用户文件完整覆盖、软件目录相对路径、显式恢复默认与配置错误。
 
-实现入口为 `SessionStore`、`createSessionResources`、`ProjectInstructions` 和 `ProjectService.recoverDatabase`。SessionStore 由 Desktop 宿主注入并随 ProjectRuntime 关闭；没有新的 Conversation 服务或可写会话目录清单。空 Session 的标题可以先留在原生内存条目中，首条真实消息后才形成文件。
+实现入口为 `PiSessions`、`session-files.ts`、`createSessionResourceLoader`、`ProjectInstructions` 和 `ProjectService.recoverDatabase`。PiSessions 直接使用原生 SessionManager，随 ProjectRuntime 关闭；Desktop 的正式对话接入在 M5，没有新的 Conversation 服务或可写会话目录清单。空 Session 的标题可以先留在原生内存条目中，首条真实消息后才形成文件。
 
 数据库预检不直接用普通 SQLite 只读连接打开原文件：SQLite 也可能在只读打开时创建 WAL/SHM。无 WAL 时使用 immutable 只读 URI；有 WAL 时复制主文件与 WAL 到临时检查目录，校验后清理检查副本。显式恢复将原数据库及 WAL/SHM 移入唯一备份目录，再从校验后的资料事实重建。
 

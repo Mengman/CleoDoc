@@ -1,6 +1,6 @@
 # CleoDoc pi Agent 迁移设计
 
-> 日期：2026-10-20。状态：目标架构与第 6 节授权流程已确认；M0～M2 已提交，M3 工具与授权已完成；生产对话接入在 M4/M5。
+> 日期：2026-10-20。状态：目标架构与第 6 节授权流程已确认；M0～M3 已提交，M4 服务层已实现、待检查；真实模型待验收，Desktop 接入在 M5。
 >
 > 本文统一维护迁移范围、架构、Session、工具授权和阶段验收。当前实现见[技术架构](./TECHNICAL_ARCHITECTURE.md)，任务状态见[开发计划](./DEVELOPMENT_PLAN.md)。接口工作命名和存储字段在相应阶段落实，不视为已发布能力。
 
@@ -45,7 +45,7 @@ flowchart TB
 | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | apps/desktop               | Renderer 展示 DTO；Main 装配、IPC、窗口/对话框和凭据桥接。业务编排上移 project。                               |
 | project                    | 创建/打开/关闭项目，文档、资料、检索、Session 和指令用例；拥有当前项目运行作用域。                             |
-| agent                      | 创建/释放 pi 宿主，接模型配置、主笔指令、压缩扩展和 SDK 事件；替换旧 ChatService 的 Loop/存储机制。            |
+| agent                      | 管理原生 Session 与并发运行，接模型配置、主笔指令和 SDK 事件；替换旧 ChatService 的 Loop/存储机制。            |
 | agent-tools                | 集中接入 pi 内置工具与自有工具、授权实现和 Web 工具，使用 pi 原生定义。                                        |
 | 文件基础能力               | 共享 filesystem 提供 safe-path/atomic-file；项目统一配置工作路径，适配器执行安全读写。M1 已落实为独立包。      |
 | material                   | 保留资料身份、元数据与内容规则；完整导入/删除/索引用例移至 project，工具定义移至 agent-tools。                 |
@@ -108,7 +108,7 @@ flowchart LR
 
 ### 4.2 上下文与工具结果
 
-压缩和上下文重建使用 pi 原生条目。CleoDoc 在扩展点提供中文主笔摘要规则、工具结果投影和项目指令；摘要是参考记忆，不升级为作品事实，也不默认复制正文或 RAG 原文。自动压缩的触发时机在 M4 验证，不继承旧“关闭分段再建 Session”的流程。
+压缩和上下文重建先完整采用 pi 默认实现，不增加摘要扩展或额外工具结果投影。CleoDoc 提供系统与项目指令，摘要仍是参考记忆，不升级为作品事实。M4 验证原生阈值和溢出恢复，不继承旧“关闭分段再建 Session”的流程。
 
 工具直接使用原生 ToolDefinition、parameters、execute 和 content/details/structuredContent 等结果。保留稳定业务错误和必要版本语义，不强行给内置工具包旧 JSON 外壳。参数默认值、严格校验等业务语义不能因换 Schema 工具而丢失，也不长期维护两份相同 Schema。
 
@@ -126,6 +126,8 @@ flowchart LR
 | 项目归属                       | 当前项目 sessions 目录＋原生 custom 条目中的 projectId；cwd 仅是运行目录，不代替归属检查。 |
 | 消息、工具结果、压缩、模型选择 | 原生 JSONL。压缩、取消、模型变化和重启不改变 sessionId。                                   |
 | 运行实例                       | AgentSession 可释放/重建，不能把实例重建当成新对话。                                       |
+
+PiSessions 用一个 Map 缓存每条记录的 SessionManager、按需创建的 AgentSession、当前 SessionRunState 和最后使用时间。不同 Session 并行，同一 Session 操作互斥。配置在下一轮通过原生接口更新，不重建缓存；关闭项目时释放全部实例，闲置回收只影响空闲缓存。正文修改由项目 DocumentService 按文件排队并核对版本。具体类图与流程见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
 
 UI 完整消息历史与模型工作上下文分别投影：不能用压缩后的 buildSessionContext 代替完整聊天记录，也不把其他分支内容拼入当前历史。
 
@@ -321,3 +323,5 @@ M0 已锁定 npm `@earendil-works/pi-coding-agent@1.3.0`、`@earendil-works/pi-a
 - [ResourceLoader](https://github.com/earendil-works/pi/blob/4954d760504c11df9b2cbdc040346107b6a8153d/packages/coding-agent/src/core/resource-loader.ts)：资源选择与扩展装载。
 
 领域细节继续由[数据库](./DATABASE_DESIGN.md)、[资料解析](./DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md)、[本地 RAG](./LOCAL_RAG_INGESTION_DESIGN.md)和[配置设计](./SOFTWARE_CONFIGURATION_DESIGN.md)维护；实现切换时同步，不在此复制字段字典。
+
+M4 的实际源码、配置映射和验证入口见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。

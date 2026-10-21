@@ -27,9 +27,9 @@ CleoDoc 把“配置”和“运行状态”分开保存：
 
 ### 1.1 系统指令选择
 
-本节为已通过用户审核的 M2 设计，当前配置 Schema 和界面尚未实现。默认系统指令随软件安装，位于公共资源目录的 `system.md`，默认不向用户展示。用户使用自定义版本时选择另一份 UTF-8 文本文件，不修改安装自带文件。
+配置 Schema 与文本读取已在 M2 实现；界面选择入口仍待接入。默认系统指令随软件安装，位于公共资源目录的 `system.md`，默认不向用户展示。用户使用自定义版本时选择另一份 UTF-8 文本文件，不修改安装自带文件。
 
-用户软件配置将在实现阶段增加 `agent.systemInstructionFile`，默认 null。null 或未设置表示使用安装自带的 system.md；路径表示选用用户文件，其内容完整替代默认系统指令，不进行正文合并。绝对路径直接使用，相对路径相对于 CleoDoc 用户配置目录解析，不相对于当前项目；该选择对所有项目生效。
+用户软件配置使用 `agent.systemInstructionFile`，默认 null。null 或未设置表示使用安装自带的 system.md；路径表示选用用户文件，其内容完整替代默认系统指令，不进行正文合并。绝对路径直接使用，相对路径相对于 CleoDoc 用户配置目录解析，不相对于当前项目；该选择对所有项目生效。
 
 显式配置的路径类型错误、空路径、文件缺失或不可读时应报告配置错误，不能按普通可选字段回退规则静默启用默认系统指令。用户清除该设置才重新使用默认文件。配置只保存文件路径，不保存指令正文、历史或另一份 pi 配置。
 
@@ -47,8 +47,8 @@ CleoDoc 把“配置”和“运行状态”分开保存：
 
 - 默认 YAML 缺失或无效属于软件安装错误，启动相关命令时返回 `CONFIG_ERROR`。
 - 用户 YAML 不存在时创建只含 Schema 版本的最小文件，并使用默认配置；不复制全部默认值，避免阻止后续软件默认值正常升级。
-- 用户 YAML 整体无法解析时使用全部默认配置，并显示警告。
-- 用户配置按叶子字段校验；单项类型或取值错误只回退该项，不影响其他有效项。
+- 用户 YAML 整体无法解析时返回 CONFIG_ERROR，不替换模型或系统指令选择。
+- 用户配置按叶子字段校验；LLM 或系统指令设置类型/取值错误时失败。其他可选字段错误只回退该项，不影响其他有效项。不存在的 Provider/模型 ID 保留并报告，运行时失败。
 - 未支持的配置项被忽略并显示警告，防止拼写错误静默生效。
 - `softCompactionRatio < hardCompactionRatio` 等跨字段关系不成立时，相关字段一起回退到默认值。
 
@@ -94,15 +94,9 @@ context:
 agent:
   maxToolRounds: 8
   compaction:
-    summaryTargetRatio: 0.01
-    summaryTargetMinTokens: 512
-    summaryTargetMaxTokens: 8000
-    segmentSummaryMaxTokens: 2000
-    segmentPayloadTargetRatio: 0.8
-    splitSearchWindowRatio: 0.6
-    resultMinLimitTokens: 2048
-    resultMaxLimitTokens: 32000
-    resultTargetMultiplier: 4
+    enabled: true
+    reserveTokens: 16384
+    keepRecentTokens: 20000
 
 rag:
   retrieval:
@@ -172,3 +166,9 @@ debug:
 `agent.systemInstructionFile` 默认为 `null`，表示读取安装资源 `system.md`（开发环境为 `resources/system.md`）。设置为非空文件路径后，该文件完整替代默认系统指令；相对路径以 CleoDoc 软件配置目录为基准。通过 `SoftwareConfigService.saveSystemInstructionFile` 设置或清除选择，不修改安装文件，也不把指令正文写入 YAML。
 
 所选路径类型错误、空路径、缺文件、不可读或非 UTF-8 时返回 CONFIG_ERROR，不能静默恢复默认指令。YAML 无法解析时也报错，避免丢失系统指令选择。项目指令独立保存于 .cleo/INSTRUCTIONS.md；每轮开始前读入明确快照，生产运行调用点由 M4 接入。
+
+## M4 pi 接入
+
+agent.compaction 直接使用 pi 原生 enabled、reserveTokens、keepRecentTokens；旧分段摘要字段已删除。context 字段暂供旧 UI/CLI，新的 pi 运行链路不读取，待 M7 清理。选中的 Provider 或模型不存在时保留原选择并报告，不替换成默认模型；运行入口明确失败。凭据继续由安全存储提供，仅注入 ModelRuntime 的内存凭据，不另存 pi 配置。详见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
+
+新的 pi 链路将 connectionMs 映射到原生 retry.provider.timeoutMs，不再另建连接计时器；overallMs 仍限制整轮操作。streamIdleMs 仅供旧 Provider 使用，新链路尚未接入独立响应体空闲检测。输出 Token 和取消使用 pi 原生能力，流适配仅处理错误脱敏。

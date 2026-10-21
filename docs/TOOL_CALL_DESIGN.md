@@ -1,6 +1,6 @@
 # CleoDoc 工具接入与授权
 
-> M3 代码已实现，待用户审核。生产模型和 Desktop 接线分别属于 M4、M5；本阶段使用真实 pi SDK 与测试交互桥接验收，不新增聊天 UI。目标原则见 [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md#6-工具与授权)。
+> M3 已提交 `eebbae4`；M4 服务层已接入工具，实际注册流程见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。Desktop 三选一交互在 M5，真实供应商闭环尚待验收。目标原则见 [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md#6-工具与授权)。
 
 ## 1. 工具清单
 
@@ -32,7 +32,7 @@ read/write/edit 保留 pi 原生名称、原有业务字段和 prepareArguments 
 | [guard-tool.ts](../packages/agent-tools/src/guard-tool.ts)                         | 最终参数校验与快照、授权接入、项目任务/取消、稳定错误投影           |
 | [tool-authorization.ts](../packages/agent-tools/src/tool-authorization.ts)         | 单次 ToolAuthorizationExtension、模板消息、应用内批准缓存与等待取消 |
 | [contracts/tool-authorization.ts](../packages/contracts/src/tool-authorization.ts) | 界面无关的授权请求、决定与回调类型                                  |
-| [DocumentService](../packages/project/src/document-service.ts)                     | 正文目录边界、版本检查、应用内写入串行与业务保存结果                |
+| [DocumentService](../packages/project/src/document-service.ts)                     | 正文目录边界、版本检查、应用内按文件写入排队与业务保存结果                |
 | [filesystem](../packages/filesystem/src/index.ts)                                  | 共享符号链接/越界检查、安全原子保存及提交前校验回调                 |
 
 ProjectRuntime 只拥有项目与任务生命周期。工具通过 runtime.startTask 使用 DocumentService/MaterialService，不在 Runtime 中添加文件或 RAG 业务副本。SDK 使用原生 ToolDefinition.execute 调度；嵌套调用继续走 ctx.executeTool。
@@ -62,11 +62,11 @@ ApplicationApprovals 由应用组合根创建一次并注入各项目工具；�
 
 ## 5. 文件保存与取消
 
-DocumentService.save 的 options 可指定 overwrite、expectedContentHash 与 signal。所有正文修改经过同一个服务的写入队列；准备安全写入前和临时文件同步后、替换目标前再次检查版本与路径。授权缓存不包含正文 Hash，不能代替版本检查。
+DocumentService.save 的 options 可指定 overwrite、expectedContentHash 与 signal。所有正文修改经过同一个服务，按规范化文件路径排队；同一文件依次提交，不同文件可并行；准备安全写入前和临时文件同步后、替换目标前再次检查版本与路径。授权缓存不包含正文 Hash，不能代替版本检查。
 
 版本不符返回 DOCUMENT_CONFLICT 并保留当前正文。提交前取消不替换目标；原子写入已经完成时，即使 pi 在之后观察到取消，也返回已保存文件和版本，不反报为“未保存”。提交完成后无法读取文件状态时返回 DOCUMENT_SAVE_UNCONFIRMED，要求重新读取确认。
 
-这些是应用内串行与乐观版本检查；项目写锁不等于锁住外部编辑器。本阶段不建设跨程序文件锁、Draft 或版本历史。
+这些是应用内按文件串行与乐观版本检查；项目写锁不等于锁住外部编辑器。本阶段不建设跨程序文件锁、Draft 或版本历史。
 
 ## 6. 验收入口
 

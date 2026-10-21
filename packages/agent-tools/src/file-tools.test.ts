@@ -161,6 +161,44 @@ describe("M3 project file tools", () => {
     expect((await fixture.runtime.documents.read("chapter.md")).content).toBe("第一次修改");
   });
 
+  it("saves an unrelated file while another file waits for its atomic commit", async () => {
+    // Serialize writes to the same document without blocking unrelated documents.
+    // 1. Hold the commit of one accepted manuscript write.
+    // 2. Save another document and verify it completes independently.
+    // 3. Release the first commit and inspect both saved contents.
+    const fixture = await setup();
+    let started = (): void => undefined;
+    let release = (): void => undefined;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const write = files.writeFileAtomic;
+    vi.spyOn(files, "writeFileAtomic").mockImplementation(async (...args) => {
+      if (path.basename(args[0]) === "held.md") {
+        started();
+        await held;
+      }
+      return await write(...args);
+    });
+    const first = fixture.runtime.documents.save("held.md", "A 保存");
+    await ready;
+    let finished = false;
+    const second = fixture.runtime.documents.save("independent.md", "B 保存").then(() => {
+      finished = true;
+    });
+    try {
+      await vi.waitFor(() => expect(finished).toBe(true), { timeout: 1500 });
+      expect((await fixture.runtime.documents.read("independent.md")).content).toBe("B 保存");
+    } finally {
+      release();
+      await Promise.all([first, second]);
+    }
+    expect((await fixture.runtime.documents.read("held.md")).content).toBe("A 保存");
+  });
+
   it("keeps the document unchanged when native edits have ambiguous source text", async () => {
     // Verify that the operation keeps the document unchanged when native edits have ambiguous source text.
     const fixture = await setup();

@@ -1,4 +1,3 @@
-export * from "./conversation.js";
 export * from "./errors.js";
 export * from "./material-chunk.js";
 export * from "./material-context.js";
@@ -11,3 +10,4 @@ export * from "./retrieval.js";
 export * from "./session.js";
 export * from "./vector-index.js";
 export * from "./tool-authorization.js";
+export * from "./chat.js";

@@ -18,7 +18,31 @@ afterEach(async () => {
 });
 
 describe("SoftwareConfigService", () => {
+  // Verify SoftwareConfigService.
+  // 1. Arrange explicit project inputs and isolated dependencies.
+  // 2. Exercise the requested operation through its existing owner.
+  // 3. Check the visible result and retained project facts.
+  it.each([
+    "llm:\n  selectedProvider: 42\n",
+    "llm:\n  selectedModel: []\n",
+    "llm:\n  providers:\n    openai-compatible:\n      baseUrl: not-a-url\n",
+    "llm: false\n",
+    "llm:\n  providers: false\n",
+    "llm:\n  providers:\n    openai-compatible: 42\n",
+  ])(
+    "refuses malformed model routing without restoring a different default: %s",
+    async (content) => {
+      const home = await createHome();
+      await writeFile(path.join(home, "config.yaml"), content, "utf8");
+      await expect(createService(home).load()).rejects.toMatchObject({ code: "CONFIG_ERROR" });
+    },
+  );
+
   it("loads packaged YAML when the user file is absent", async () => {
+    // Verify loads packaged YAML when the user file is absent.
+    // 1. Arrange explicit project inputs and isolated dependencies.
+    // 2. Exercise the requested operation through its existing owner.
+    // 3. Check the visible result and retained project facts.
     const home = await createHome();
     const result = await createService(home).load();
 
@@ -44,6 +68,10 @@ describe("SoftwareConfigService", () => {
   });
 
   it("overrides valid leaves and falls invalid or unknown leaves back to defaults", async () => {
+    // Verify overrides valid leaves and falls invalid or unknown leaves back to defaults.
+    // 1. Arrange explicit project inputs and isolated dependencies.
+    // 2. Exercise the requested operation through its existing owner.
+    // 3. Check the visible result and retained project facts.
     const home = await createHome();
     await writeFile(
       path.join(home, "config.yaml"),
@@ -72,7 +100,7 @@ unknownSetting: true
 
     const result = await createService(home).load();
 
-    expect(result.config.llm.selectedProvider).toBe("openai-compatible");
+    expect(result.config.llm.selectedProvider).toBe("missing-provider");
     expect(result.config.llm.timeouts.connectionMs).toBe(90_000);
     expect(result.config.context.softCompactionRatio).toBe(0.75);
     expect(result.config.debug.enabled).toBe(true);
@@ -91,6 +119,7 @@ unknownSetting: true
   });
 
   it("repairs invalid relationships after applying otherwise valid leaves", async () => {
+    // Verify repairs invalid relationships after applying otherwise valid leaves.
     const home = await createHome();
     await writeFile(
       path.join(home, "config.yaml"),
@@ -99,7 +128,7 @@ unknownSetting: true
   hardCompactionRatio: 0.9
 agent:
   compaction:
-    summaryTargetMinTokens: 9000
+    reserveTokens: -1
 `,
       "utf8",
     );
@@ -108,10 +137,11 @@ agent:
 
     expect(result.config.context.softCompactionRatio).toBe(0.75);
     expect(result.config.context.hardCompactionRatio).toBe(0.9);
-    expect(result.config.agent.compaction.summaryTargetMinTokens).toBe(512);
+    expect(result.config.agent.compaction.reserveTokens).toBe(16384);
   });
 
   it("falls an invalid GPU acceleration value back to the packaged default", async () => {
+    // Verify falls an invalid GPU acceleration value back to the packaged default.
     const home = await createHome();
     await writeFile(
       path.join(home, "config.yaml"),

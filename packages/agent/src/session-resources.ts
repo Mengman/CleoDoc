@@ -1,51 +1,32 @@
-import {
-  DefaultResourceLoader,
-  type ExtensionFactory,
-  type SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+import { DefaultResourceLoader, type SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { AgentRunInput } from "../../contracts/src/index.js";
 
-export interface SessionInstructionReaders {
-  readonly readSystem: () => Promise<string>;
-  readonly readProject: () => Promise<{ content: string }>;
-}
-
-export async function createSessionResources(options: {
+export async function createSessionResourceLoader(options: {
   readonly cwd: string;
   readonly agentDir: string;
   readonly settingsManager: SettingsManager;
-  readonly instructions: SessionInstructionReaders;
-  readonly extensions?: ExtensionFactory[];
-}) {
-  // Build a controlled loader whose explicit snapshots are refreshed before each generation.
-  // 1. Read both instruction files before constructing any SDK resource loader.
-  // 2. Disable ambient resource discovery, including AGENTS and SYSTEM files.
-  // 3. Refresh both snapshots together; callers reload their idle native session afterwards.
-  let snapshot = await readSnapshot(options.instructions);
+  readonly getInstructions: () => AgentRunInput["instructions"];
+}): Promise<DefaultResourceLoader> {
+  // Load explicit instructions through pi without ambient discovery or custom extensions.
+  // 1. Create a loader whose overrides read the current operation's instruction snapshot.
+  // 2. Disable filesystem discovery, skills, templates, themes and builtin MCP.
+  // 3. Return the native loader; AgentSession.reload handles subsequent refreshes.
   const loader = new DefaultResourceLoader({
     cwd: options.cwd,
     agentDir: options.agentDir,
     settingsManager: options.settingsManager,
     noExtensions: true,
+    disabledBuiltinExtensions: ["mcp"],
     noSkills: true,
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    systemPrompt: snapshot.system,
-    systemPromptOverride: () => snapshot.system,
-    appendSystemPromptOverride: () => (snapshot.project === "" ? [] : [snapshot.project]),
-    extensionFactories: options.extensions ?? [],
+    systemPromptOverride: () => options.getInstructions().system,
+    appendSystemPromptOverride: () => {
+      const project = options.getInstructions().project;
+      return project === "" ? [] : [project];
+    },
   });
   await loader.reload();
-  return {
-    loader,
-    async refresh(): Promise<void> {
-      snapshot = await readSnapshot(options.instructions);
-      await loader.reload();
-    },
-  };
-}
-
-async function readSnapshot(readers: SessionInstructionReaders) {
-  const [system, project] = await Promise.all([readers.readSystem(), readers.readProject()]);
-  return { system, project: project.content };
+  return loader;
 }

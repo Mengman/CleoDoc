@@ -35,15 +35,9 @@ const USER_FIELD_SCHEMAS = new Map<string, z.ZodType>([
   ["context.hardCompactionRatio", positiveRatio],
   ["agent.maxToolRounds", positiveInteger],
   ["agent.systemInstructionFile", z.string().trim().min(1).nullable()],
-  ["agent.compaction.summaryTargetRatio", positiveRatio],
-  ["agent.compaction.summaryTargetMinTokens", positiveInteger],
-  ["agent.compaction.summaryTargetMaxTokens", positiveInteger],
-  ["agent.compaction.segmentSummaryMaxTokens", positiveInteger],
-  ["agent.compaction.segmentPayloadTargetRatio", positiveRatio],
-  ["agent.compaction.splitSearchWindowRatio", positiveRatio],
-  ["agent.compaction.resultMinLimitTokens", positiveInteger],
-  ["agent.compaction.resultMaxLimitTokens", positiveInteger],
-  ["agent.compaction.resultTargetMultiplier", positiveInteger],
+  ["agent.compaction.enabled", z.boolean()],
+  ["agent.compaction.reserveTokens", positiveInteger],
+  ["agent.compaction.keepRecentTokens", z.number().int().nonnegative()],
   ["rag.chunking.splitSearchWindowRatio", positiveRatio],
   ["rag.retrieval.candidateLimit", positiveInteger.max(100)],
   ["rag.retrieval.rrfK", positiveInteger],
@@ -264,7 +258,10 @@ function applyUserValues(
   warnings: SoftwareConfigWarning[],
   prefix = "",
 ): void {
-  // Apply known user fields while rejecting invalid instruction selection.
+  // Apply explicit user fields without silently replacing model routing or instruction choices.
+  // 1. Validate known leaves and reject malformed LLM or system-instruction selections.
+  // 2. Recursively merge valid configuration containers.
+  // 3. Warn about optional invalid or unknown fields without changing model routing.
   for (const [key, value] of Object.entries(raw)) {
     const fieldPath = prefix === "" ? key : `${prefix}.${key}`;
     const schema = USER_FIELD_SCHEMAS.get(fieldPath);
@@ -273,6 +270,8 @@ function applyUserValues(
       if (parsed.success) setPath(target, fieldPath, parsed.data);
       else if (fieldPath === "agent.systemInstructionFile")
         throw new AppError("CONFIG_ERROR", "系统指令文件设置无效，不能恢复为默认指令。");
+      else if (fieldPath.startsWith("llm."))
+        throw new AppError("CONFIG_ERROR", "模型配置值无效，不能替换为默认模型或服务地址。");
       else warnings.push({ path: fieldPath, message: "配置值无效，已使用软件默认值。" });
       continue;
     }
@@ -280,6 +279,8 @@ function applyUserValues(
       applyUserValues(value, target, warnings, fieldPath);
       continue;
     }
+    if (hasKnownChild(fieldPath) && (fieldPath === "llm" || fieldPath.startsWith("llm.")))
+      throw new AppError("CONFIG_ERROR", "模型配置结构无效，请修正后重试。");
     warnings.push({ path: fieldPath, message: "未知或不可覆盖的配置项，已忽略。" });
   }
 }
@@ -289,17 +290,18 @@ function repairRelatedFields(
   defaults: SoftwareConfig,
   warnings: SoftwareConfigWarning[],
 ): void {
-  // Restore consistent optional settings after user overrides.
-  // 1. Validate the selected provider and model relationship.
-  // 2. Repair context and summary threshold relationships.
-  // 3. Record warnings for each repaired optional setting.
+  // Preserve explicit model choices and repair only legacy context display thresholds.
+  // 1. Report unavailable provider and model selections without replacing them.
+  // 2. Restore inconsistent legacy context ratios to their configured defaults.
+  // 3. Return actionable warnings without changing the user's model identity.
   if (
     config.llm.selectedProvider !== null &&
     config.llm.providers[config.llm.selectedProvider] === undefined
   ) {
-    config.llm.selectedProvider = defaults.llm.selectedProvider;
-    config.llm.selectedModel = defaults.llm.selectedModel;
-    warnings.push({ path: "llm.selectedProvider", message: "Provider 不存在，已恢复默认值。" });
+    warnings.push({
+      path: "llm.selectedProvider",
+      message: "所选 Provider 不存在；请重新选择，运行时不会替换为默认模型。",
+    });
   }
   const selectedProvider = config.llm.selectedProvider;
   if (
@@ -307,28 +309,15 @@ function repairRelatedFields(
     config.llm.selectedModel !== null &&
     config.llm.providers[selectedProvider]?.models[config.llm.selectedModel] === undefined
   ) {
-    config.llm.selectedModel = defaults.llm.selectedModel;
     warnings.push({
       path: "llm.selectedModel",
-      message: "模型不在当前 Provider 中，已恢复默认值。",
+      message: "模型不在当前 Provider 中；请重新选择，运行时不会替换为默认模型。",
     });
   }
   if (config.context.softCompactionRatio >= config.context.hardCompactionRatio) {
     config.context.softCompactionRatio = defaults.context.softCompactionRatio;
     config.context.hardCompactionRatio = defaults.context.hardCompactionRatio;
     warnings.push({ path: "context", message: "软压缩阈值必须小于硬阈值，已恢复默认值。" });
-  }
-  const compaction = config.agent.compaction;
-  const defaultCompaction = defaults.agent.compaction;
-  if (compaction.summaryTargetMinTokens > compaction.summaryTargetMaxTokens) {
-    compaction.summaryTargetMinTokens = defaultCompaction.summaryTargetMinTokens;
-    compaction.summaryTargetMaxTokens = defaultCompaction.summaryTargetMaxTokens;
-    warnings.push({ path: "agent.compaction", message: "摘要目标上下限无效，已恢复默认值。" });
-  }
-  if (compaction.resultMinLimitTokens > compaction.resultMaxLimitTokens) {
-    compaction.resultMinLimitTokens = defaultCompaction.resultMinLimitTokens;
-    compaction.resultMaxLimitTokens = defaultCompaction.resultMaxLimitTokens;
-    warnings.push({ path: "agent.compaction", message: "压缩结果上下限无效，已恢复默认值。" });
   }
 }
 

@@ -2,5 +2,13 @@
   "name": "@cleodoc/agent",
   "version": "0.1.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@cleodoc/config": "0.1.0",
+    "@cleodoc/contracts": "0.1.0",
+    "@cleodoc/filesystem": "0.1.0",
+    "@earendil-works/pi-agent-core": "1.3.0",
+    "@earendil-works/pi-ai": "1.3.0",
+    "@earendil-works/pi-coding-agent": "1.3.0"
+  }
 }

@@ -39,15 +39,9 @@ agent:
   systemInstructionFile: null
   maxToolRounds: 8
   compaction:
-    summaryTargetRatio: 0.01
-    summaryTargetMinTokens: 512
-    summaryTargetMaxTokens: 8000
-    segmentSummaryMaxTokens: 2000
-    segmentPayloadTargetRatio: 0.8
-    splitSearchWindowRatio: 0.6
-    resultMinLimitTokens: 2048
-    resultMaxLimitTokens: 32000
-    resultTargetMultiplier: 4
+    enabled: true
+    reserveTokens: 16384
+    keepRecentTokens: 20000
 
 rag:
   retrieval:

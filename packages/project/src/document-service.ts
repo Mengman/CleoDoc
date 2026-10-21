@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { watch } from "node:fs";
-import { lstat, readFile, readdir, rm, stat } from "node:fs/promises";
+import { lstat, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 import type { DocumentSummary, SavedDocument } from "../../contracts/src/index.js";
@@ -22,7 +22,7 @@ export interface SaveDocumentOptions {
 }
 
 export class DocumentService {
-  private writeTail: Promise<void> = Promise.resolve();
+  private readonly writeTails = new Map<string, Promise<void>>();
   constructor(private readonly projectRoot: string) {}
 
   async list(): Promise<DocumentSummary[]> {
@@ -73,10 +73,13 @@ export class DocumentService {
     content: string,
     options: SaveDocumentOptions = {},
   ): Promise<SavedDocument> {
-    return this.enqueueWrite(() => this.saveDocument(relativePath, content, options));
+    return this.enqueueWrite(relativePath, () => this.saveDocument(relativePath, content, options));
   }
 
-  async resolvePath(relativePath: string, mode: "read" | "write") {
+  async resolvePath(
+    relativePath: string,
+    mode: "read" | "write",
+  ): Promise<{ absolutePath: string; relativePath: string }> {
     const normalized = normalizeDocumentPath(
       relativePath,
       mode === "read" ? READABLE_DOCUMENT_EXTENSIONS : MARKDOWN_DOCUMENT_EXTENSIONS,
@@ -155,7 +158,7 @@ export class DocumentService {
 
   delete(relativePath: string): Promise<DocumentSummary> {
     // Serialize removal with other document mutations.
-    return this.enqueueWrite(async () => {
+    return this.enqueueWrite(relativePath, async () => {
       const document = await this.read(relativePath);
       const resolved = await resolveInsideProject(this.projectRoot, document.summary.relativePath);
       await rm(resolved.absolutePath);
@@ -163,14 +166,31 @@ export class DocumentService {
     });
   }
 
-  private enqueueWrite<T>(operation: () => Promise<T>): Promise<T> {
-    // Serialize document mutations so version checks cannot race other application writes.
-    const pending = this.writeTail.then(operation);
-    this.writeTail = pending.then(
+  private async enqueueWrite<T>(relativePath: string, operation: () => Promise<T>): Promise<T> {
+    // Serialize one canonical target while allowing unrelated document writes to proceed.
+    // 1. Resolve aliases and platform casing through the shared manuscript boundary.
+    // 2. Queue this mutation behind only the same target's pending writes.
+    // 3. Release the queue entry after success or failure without weakening revision checks.
+    const target = await this.resolvePath(relativePath, "write");
+    const canonical = await realpath(target.absolutePath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return target.absolutePath;
+      throw new AppError("IO_ERROR", "无法确认正文文件路径。", { cause: error });
+    });
+    const key =
+      process.platform === "win32" || process.platform === "darwin"
+        ? canonical.normalize("NFC").toLowerCase()
+        : canonical;
+    const pending = (this.writeTails.get(key) ?? Promise.resolve()).then(operation);
+    const tail = pending.then(
       () => undefined,
       () => undefined,
     );
-    return pending;
+    this.writeTails.set(key, tail);
+    try {
+      return await pending;
+    } finally {
+      if (this.writeTails.get(key) === tail) this.writeTails.delete(key);
+    }
   }
 
   private async listDocuments(

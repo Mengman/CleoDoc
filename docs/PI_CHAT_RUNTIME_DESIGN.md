@@ -1,0 +1,165 @@
+# pi 主笔对话运行（M4）
+
+服务层按已确认设计重写，待用户审查。自动测试使用真实 pi SDK、SQLite、fake Provider 和本地 HTTP 服务；Desktop 接线属于 M5，真实模型与 GGUF 闭环单独验收。
+
+## 职责与对象
+
+一个 Session 是一份持续增长的对话记录，对应一个原生 JSONL。SessionManager 管记录，AgentSession 执行生成和压缩；释放运行对象不会删除已保存的记录。
+
+| 代码 | 职责 |
+| --- | --- |
+| [ChatService](../packages/project/src/chat-service.ts) | 项目对话用例、指令读取、项目任务跟踪与取消。依赖 AgentSessions，不依赖 pi。 |
+| [AgentSessions](../packages/contracts/src/chat.ts) | 创建、列表、重命名、历史、生成、压缩和项目关闭端口。 |
+| [PiSessions](../packages/agent/src/pi-sessions.ts) | 实现端口；一个 Map 管缓存、每条 Session 的运行状态、配置更新、事件和闲置回收。 |
+| [createConfiguredAgentSession](../packages/agent/src/configured-agent-session.ts) | 首次执行时装配并返回 Promise<AgentSession>。没有 PiHost 包装对象。 |
+| [pi-model](../packages/agent/src/pi-model.ts) | 将明确选择的供应商、模型、能力和 Key 配置到该 Session 独立的 ModelRuntime。 |
+| [session-resources](../packages/agent/src/session-resources.ts) | 返回原生 DefaultResourceLoader，只加载当前操作的系统、项目指令。 |
+| [pi-stream-errors](../packages/agent/src/pi-stream-errors.ts) | 仅通过 sanitizePiStreamErrors 脱敏错误，保留原生事件、部分输出和上下文溢出识别。生成和摘要共用此入口。 |
+| [session-files](../packages/agent/src/session-files.ts) | JSONL 项目边界、损坏/重复 ID 检查、保存核对与同步；只有函数，没有 SessionStore。 |
+| [session-history](../packages/agent/src/session-history.ts) | 投影当前分支完整记录，包括压缩前消息、工具结果、思考和压缩边界。 |
+| [DocumentService](../packages/project/src/document-service.ts) | UI 与工具共用的正文保存入口，按文件排队并检查版本。 |
+
+组合根将 PiSessions 注入 ChatService，再交给 ProjectRuntime 管理项目关闭。可运行装配见 [测试夹具](../test/pi-chat-fixture.ts) 和 [真实模型验证入口](../scripts/validate-pi-m4.ts)。
+
+```mermaid
+classDiagram
+    class AgentSessions {
+        <<interface>>
+        create() SessionSummary
+        list() Promise~SessionList~
+        rename(sessionId, title) Promise~void~
+        history(sessionId) Promise~SessionHistoryEntry[]~
+        prompt(input) Promise~ChatRunResult~
+        compact(input) Promise~void~
+        close() Promise~void~
+    }
+    class PiSessions {
+        -Map~string,CachedSession~ sessions
+        -boolean closed
+        -Promise~void~ closing
+        -Timer idleTimer
+        -PiSessionsOptions options
+        +open(options) Promise~PiSessions~
+        -loadSession(id) Promise~CachedSession~
+        -beginRun(cached, signal, input) SessionRunState
+        -ensureAgent(cached, config) Promise~AgentSession~
+        -syncConfiguration(cached, config) Promise~void~
+        -runOperation(input, action) Promise
+        -reclaimIdle(timeoutMs) void
+        -finishClose() Promise~void~
+    }
+    class CachedSession {
+        +SessionManager manager
+        +AgentSession agent
+        +SessionRunState runState
+        +number lastUsedAt
+    }
+    class SessionRunState {
+        +AgentRunInput input
+        +AbortController controller
+        +AbortSignal signal
+        +Promise~void~ completion
+        +Timer timeoutHandle
+        +number maxToolRounds
+        +number toolRounds
+        +AppError error
+    }
+    class SessionManager {
+        <<pi>>
+        +getSessionId() string
+        +getEntries() SessionEntry[]
+        +getBranch() SessionEntry[]
+        +appendSessionInfo(title) void
+    }
+    class AgentSession {
+        <<pi>>
+        +SessionManager sessionManager
+        +ModelRuntime modelRuntime
+        +ResourceLoader resourceLoader
+        +SettingsManager settingsManager
+        +prompt(text) Promise~void~
+        +compact() Promise
+        +setModel(model) Promise~void~
+        +reload() Promise~void~
+        +abort() Promise~void~
+        +dispose() void
+    }
+    AgentSessions <|.. PiSessions
+    PiSessions "1" *-- "0..*" CachedSession
+    CachedSession "1" --> "1" SessionManager
+    CachedSession "1" --> "0..1" AgentSession
+    CachedSession "1" *-- "0..1" SessionRunState
+    AgentSession --> SessionManager
+```
+
+AgentSession 首次生成/压缩时创建，空白记录和历史查询无需创建模型运行实例。每条缓存只保存一组 manager/agent；没有第二张宿主缓存或全局当前操作。上图省略参数细节，具体类型以代码为准；agent、runState 等属性在对应阶段可以为空。
+
+## 生成、压缩与并发
+
+1. ChatService 检查同一 Session 是否忙，将工作纳入 ProjectRuntime；读取系统与项目指令。
+2. PiSessions 查找缓存或从项目目录恢复原生记录，为该 Session 建立 SessionRunState，固定本次配置快照。
+3. 首次装配 AgentSession；后续操作复用并在空闲边界同步环境。事件订阅和 finishTurn 包装每个实例只安装一次，回调读取当前 runState。
+4. 明确调用原生 prompt 或 compact，等待原生空闲，核对并同步 JSONL 后才确认完成。
+5. 清理本轮取消监听、超时和 runState，更新最后使用时间；保留原生对象以便继续。
+
+不同 Session 可同时执行，同一 Session 的生成、压缩与标题写入互斥。取消按 sessionId 找到项目任务，不影响其他 Session；切换界面不会关闭或取消正在执行的 Session。事件带 projectId/sessionId，观察者异常不打断保存。M5 负责界面与 IPC 接线。
+
+SessionRunState 记录当前操作的输入、取消、完成信号、超时、工具轮数和错误；它不是另一份对话模型。ChatService 的任务表还覆盖读取指令阶段，PiSessions 的 runState 管原生执行阶段。
+
+## 关闭与闲置回收
+
+- 不提供单条 Session 的用户关闭操作。关闭项目或退出程序时，停止接收操作，取消所有运行任务，等待保存检查，再释放原生实例、业务资源与项目锁。
+- 默认闲置 30 分钟回收，每分钟检查；宿主可通过 idleTimeoutMs 调整。仅回收无当前操作且原生实例空闲的条目，运行多久都不会因闲置策略被回收。历史访问、标题修改和操作完成会更新使用时间；列表刷新不会唤醒全部缓存。
+- 未写入真实消息的空白 Session 只存在于内存。标题和项目归属条目不单独创建 JSONL；项目关闭或闲置回收后不保留。M5 遇到过期空白 ID 时，应明确新建草稿。
+- 已保存 Session 回收后，原 JSONL 不变；下次访问按原 ID 恢复，首次再次执行时重新装配 AgentSession。
+- 普通取消、配置错误、供应商失败或压缩失败保留可继续使用的对象。保存核对失败会清除不安全缓存并报告错误，原文件保留，后续恢复仍需通过校验。
+
+## 环境更新
+
+更新在该 Session 的下一次操作开始时生效；正在运行的任务保持其配置快照，不抢占、不自动重放。
+
+| 更新项 | 原生更新方式 | 是否重建缓存、manager、agent |
+| --- | --- | --- |
+| 系统/项目指令 | 内容变化才调用 AgentSession.reload；受控 loader 读取本轮指令 | 否 |
+| API 地址、Key、模型能力、请求超时 | 更新同一 ModelRuntime 的供应商注册和内存凭据；请求超时通过原生 SettingsManager 更新 | 否 |
+| 切换模型/供应商、推理设置 | setModel、setThinkingLevel；模型变化写原生记录 | 否 |
+| 自动压缩设置、普通请求重试设置 | SettingsManager.applyOverrides；reload 后重新应用 | 否 |
+| 工具轮数、总超时 | 当前 SessionRunState | 否 |
+
+已有 sessionId、历史和标题保持不变。指令更新影响下一轮模型请求，历史中的原有快照不会被改写。需要立即切换模型时，先取消当前任务，再发送新一轮请求。
+
+缺失、不可用或不支持的选择明确失败；拒绝 SDK 的隐式模型替换。Key 仅由 readApiKey 注入内存，不生成 pi auth.json/models.json，不进入 JSONL 或业务事件。资源加载关闭环境中的扩展、AGENTS、skills、模板和 MCP，只启用 createProjectTools 返回的工具。
+
+## 文件修改与授权
+
+审批在进入文件写队列之前完成。所有正文保存和删除均经过同一个项目 DocumentService，按规范化目标路径排队；不同文件可并行，同一文件只能依次提交。Windows/macOS 对大小写差异保守合并队列键。
+
+工具的 expectedContentHash 在队列内检查，替换目标前再次核验；A 已提交后，B 持旧版本修改同一文件时得到 DOCUMENT_CONFLICT。授权缓存不能代替版本检查，取消也不回滚已完成的提交。外部编辑器不受应用队列控制，仍通过提交前复核防止已观察到的版本覆盖；不宣称拥有跨程序文件锁。
+
+## 原生压缩与完整历史
+
+先使用 pi 默认压缩：自动阈值与溢出恢复由 SDK 决定，手动调用 AgentSession.compact。不再注入中文主笔摘要扩展，也不额外替换工具结果或维护分段摘要链。参数仅为原生 enabled、reserveTokens、keepRecentTokens；预留与保留总量需小于所选模型窗口。
+
+摘要失败保留原始记录并报告；内容不足时提示无需压缩。模型上下文使用原生压缩投影，完整历史使用 getBranch 的原始消息和压缩条目，不混入兄弟分支，不另存 DTO。摘要不成为作品事实源。
+
+请求超时通过原生 SettingsManager 的 retry.provider.timeoutMs 设置，沿用配置字段 connectionMs；实际语义由 pi 的协议实现决定。普通请求重试关闭，原生上下文溢出恢复保留。streamIdleMs 暂仅供旧 Provider 使用，嵌入 pi 的新链路尚未接入独立的响应体空闲检测，不将请求超时描述为流空闲超时。
+
+整轮操作的 overallMs 由 PiSessions 管理，涵盖模型、工具和压缩。输出 Token 上限由原生模型配置和摘要预算决定，取消调用 AgentSession.abort。sanitizePiStreamErrors 不覆盖超时、Token 参数或取消信号，只在保存前脱敏错误文本；保留原生部分输出、用量和终止状态，上下文错误保留安全标记供 pi 判断。工具轮数通过原生 finishTurn 限制，达到上限时已完成结果仍可在原 Session 中继续使用。
+
+## 验证
+
+```sh
+npm run test:m4
+```
+
+专项覆盖资料检索与授权写入、同 Session 互斥与不同 Session 并发、取消隔离、闲置回收与恢复、运行中配置快照、模型/地址/Key 更新、原生压缩与取消、完整分支历史、文件写入和工具轮数。默认 OpenAI-compatible 协议、认证错误脱敏和超时通过本地 HTTP 服务验证。
+
+真实模型入口：
+
+```sh
+npm run validate:m4
+```
+
+运行前检查 scripts/validate-pi-m4.ts，并在当前进程设置 CLEODOC_API_KEY 与 CLEODOC_M4_ALLOW_WRITE=1。还需要配置中指定的本地 GGUF 文件。脚本只创建 .npm-cache/pi-sdk-m4/real-* 下的合成样例项目；批准仅供该样例内的文件修改，不操作现有作品。
+
+该入口会调用配置中明确选择的远程模型并消耗其额度，验证 RAG、授权写入、两次压缩、重开与继续对话，保留 JSONL、正文和 report.json。验证专用压缩预算为 reserveTokens=512、keepRecentTokens=128，自动压缩关闭；不修改用户配置。缺凭据或未明确批准样例写入时，在创建样例和发起请求之前失败。
