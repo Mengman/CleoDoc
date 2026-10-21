@@ -1,8 +1,6 @@
 # CleoDoc 数据库与项目存储设计
 
-> **状态：M2 已提交 `30b8e48`。** 新项目格式 v2、数据库基线 v1；旧 SQL 对话存储已移除。Desktop 聊天暂时停用，M4 pi 运行服务层已实现、真实模型待验收；界面接入在 M5。
->
-> 范围与阶段见[开发计划](./DEVELOPMENT_PLAN.md#02-里程碑交付与检查方式)，SDK、Session 和授权边界见[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)。本次不兼容旧项目，不迁移、转换、回填或自动删除遗留数据。
+当前项目格式 v2、数据库基线 v1；SQLite 仅存派生资料索引与数据库归属。旧格式明确拒绝，不转换、回填或自动删除原数据。运行边界见 [技术架构](./ARCHITECTURE_OVERVIEW.md)，Session 机制见 [Session 运行](./CHAT_RUNTIME_DESIGN.md)。
 
 ## 1. 数据归属
 
@@ -255,7 +253,7 @@ SDK 的加载器会跳过部分坏行，并可能给没有末尾换行的文件�
 
 锁文件长期保留，不通过删除、替换或重建锁文件解锁；解锁只关闭持锁连接，进程异常退出后由系统释放文件锁。相同项目根目录先 realpath，所有写入口必须经过当前 Runtime。该协议协调 CleoDoc 宿主，不阻止外部程序手动修改文件。
 
-本阶段只支持本地文件系统中的单机项目；项目应在关闭后移动。网络盘、云同步同时编辑和分布式写入不在范围。跨平台进程互斥、进程终止释放与重新打开必须在 M2 验收，不能仅凭 SQLite 业务事务或同进程 Promise 队列宣布单写成立。
+本阶段只支持本地文件系统中的单机项目；项目应在关闭后移动。网络盘、云同步同时编辑和分布式写入不在范围。跨进程互斥、进程终止释放和重新打开由项目存储测试验证，正式平台支持还需在目标操作系统验收。
 
 ## 7. 连接、提交和重建
 
@@ -275,31 +273,25 @@ SDK 的加载器会跳过部分坏行，并可能给没有末尾换行的文件�
 
 不同事实文件、JSONL 和 SQLite 没有统一事务，也不引入分布式事务或持久任务中心。每个用例明确自己的提交边界；后续索引或 UI 通知失败不能反报已提交内容“没有保存”。
 
-## 8. 与现有代码的对应
+## 8. 代码对应
 
-| 当前实现                                                                                                                                                                         | M2 后职责                                                                       |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [current-schema.ts](../packages/database/src/current-schema.ts)                                                                                                                  | 替换为本方案的新基线；旧表不是迁移输入                                          |
-| [project-database.ts](../packages/database/src/project-database.ts)                                                                                                              | 新格式只读预检、归属验证、业务连接与短事务；删除旧升级分支                      |
-| `schema-migrations.ts`                                                                                                                                                           | 删除；未来正式发布基线的迁移另按新版本管理                                      |
-| [material-repository.ts](../packages/database/src/material-repository.ts)                                                                                                        | 使用 material_sources，数据库归属由已核验连接提供                               |
-| [material-chunk-repository.ts](../packages/database/src/material-chunk-repository.ts)、[material-context-repository.ts](../packages/database/src/material-context-repository.ts) | 保留资料切片、索引状态和上下文读取能力，调整新表名与项目绑定                    |
-| [chunk-embedding-repository.ts](../packages/database/src/chunk-embedding-repository.ts)、[sqlite-vector-index.ts](../packages/database/src/sqlite-vector-index.ts)               | 保留模型/Hash/配置校验及精确向量检索                                            |
-| `model-call-repository.ts`                                                                                                                                                       | 删除；不保留独立模型调用审计或替代采集链路                                      |
-| `conversation-repository.ts`、`session-repository.ts`                                                                                                                            | 删除；消息、标题、压缩和 Session 关系由 pi JSONL 接管                           |
-| [project-instruction-repository.ts](../packages/database/src/project-instruction-repository.ts)                                                                                  | 删除 SQL 实现；project 提供当前纯文本项目指令的读写用例，经 filesystem 安全提交 |
-| [ProjectService](../packages/project/src/project-service.ts)、[ProjectRuntime](../packages/project/src/project-runtime.ts)                                                       | 组织新格式、项目锁、指令与 Session 能力的打开/关闭；不依赖 SDK 私有路径         |
-| [MaterialService](../packages/project/src/material-service.ts)                                                                                                                   | 保留统一资料业务，调整事实提交和投影失败的处理边界                              |
+| 代码 | 职责 |
+| --- | --- |
+| [current-schema.ts](../../packages/database/src/current-schema.ts) | 当前资料索引表、索引和校验 |
+| [ProjectDatabase](../../packages/database/src/project-database.ts) | 绑定项目、连接、短事务、完整性与备份 |
+| [project-write-lock.ts](../../packages/database/src/project-write-lock.ts) | 独立 SQLite 项目写锁 |
+| [ProjectService](../../packages/project/src/project-service.ts)、[ProjectRuntime](../../packages/project/src/project-runtime.ts) | 创建、打开、关闭、取消及资源生命周期 |
+| [MaterialService](../../packages/project/src/material-service.ts) | 资料事实提交与索引编排 |
+| [session-files.ts](../../packages/agent/src/session-files.ts)、[session-validation.ts](../../packages/agent/src/session-validation.ts) | 原生 JSONL 归属、完整性与保存检查 |
+| [ProjectInstructions](../../packages/project/src/project-instructions.ts) | 单份纯文本项目指令 |
 
-删除 conversations、conversation_sessions、messages、model_calls、compaction_jobs、compaction_job_model_call_mapping、project_instruction_revisions，以及会话全文 View、FTS 和 Trigger。不建设替代 SQL Session 表、ID 映射表、消息镜像或永久缓存。
-
-M2 删除旧表和 Repository 后，不允许旧 Agent 通过保留“兼容数据库”继续工作。M2 用开发验证入口演示新格式和原生 Session，生产 Desktop 聊天接线在 M4/M5；中间阶段应明确旧入口不可用，不能以双写或保留死 Repository 维持表面兼容。CLI 不作为新格式验收入口。
+SQLite 不保存消息、标题、压缩、模型调用记录或指令历史，不维护 JSONL 的影子表。
 
 ## 9. 审核与验收
 
-本次审核确认的主要选择是：5 张普通表、新项目清单 v2 与数据库新基线 v1、资料行移除重复项目字段，以及用原生 JSONL/纯文本指令文件替代旧表。项目锁采用独立 SQLite 排他连接，不将长锁放在业务数据库上。
+当前基线为：5 张普通表、新项目清单 v2 与数据库新基线 v1、资料行移除重复项目字段，以及用原生 JSONL/纯文本指令文件替代旧表。项目锁采用独立 SQLite 排他连接，不将长锁放在业务数据库上。
 
-M2 实现需要验证以下可观察行为；本节是验收要求，不表示已经完成：
+以下行为由生产链路测试覆盖；人工安装与真实模型验收独立维护：
 
 | 检查             | 通过条件                                                                                                                                 |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -314,20 +306,20 @@ M2 实现需要验证以下可观察行为；本节是验收要求，不表示�
 | 项目锁           | 两个独立进程不能同时写同一项目；正常关闭和进程终止后可再次取得锁；锁失败不创建可写 Runtime                                               |
 | 生命周期失败     | 候选准备失败不替换原项目；关闭时排队写入不得落盘，资源释放顺序正确                                                                       |
 
-M2 不增加指令历史备份/恢复、新文档格式、知识图、跨 Session 全文搜索、持久任务系统、网络盘协作、收费统计或新增 UI。后续实现细化不得把这些能力暗中带入数据库范围。
+当前不提供指令历史备份/恢复、新文档格式、知识图、跨 Session 全文搜索、持久任务系统、网络盘协作、收费统计或新增 UI。后续实现细化不得把这些能力暗中带入数据库范围。
 
 ## 10. 设计依据
 
 当前 Schema 和业务规则以上述仓库源码为基线。SDK 行为核对已锁定的 `@earendil-works/pi-coding-agent@1.3.0` 和 `@earendil-works/pi-ai@1.3.0` 的公开声明与安装制品：
 
-- SessionHeader、custom、session_info、listAll、open 的 cwdOverride：[session-manager.d.ts](../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.d.ts)。
-- 首次真实消息落盘、列表 cwd 过滤、宽松加载及尾部补换行：[session-manager.js](../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js)。
-- Usage、AssistantMessage、stopReason：[pi-ai types.d.ts](../node_modules/@earendil-works/pi-ai/dist/types.d.ts)。
-- 可重复的生产存储验证：[Session 文件测试](../packages/agent/src/session-files.test.ts)，覆盖损坏文件保留、隔离、压缩与重开。
+- SessionHeader、custom、session_info、listAll、open 的 cwdOverride：[session-manager.d.ts](../../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.d.ts)。
+- 首次真实消息落盘、列表 cwd 过滤、宽松加载及尾部补换行：[session-manager.js](../../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js)。
+- Usage、AssistantMessage、stopReason：[pi-ai types.d.ts](../../node_modules/@earendil-works/pi-ai/dist/types.d.ts)。
+- 可重复的生产存储验证：[Session 文件测试](../../packages/agent/src/session-files.test.ts)，覆盖损坏文件保留、隔离、压缩与重开。
 
-这些源码用于解释边界，不授权生产代码导入 SDK 私有文件。跨平台锁、断电/磁盘满和新数据库恢复行为仍须在实现阶段验证。
+这些源码用于解释边界，不授权生产代码导入 SDK 私有文件。测试覆盖项目锁和派生数据库恢复；断电/磁盘满仍需目标平台故障演练。
 
-## M2 检查入口
+## 11. 检查入口
 
 运行 `npm test`。专项测试使用真实 node:sqlite 和 pi 1.3.0 SDK，远程请求全部由 fake Provider 代替。
 
@@ -336,10 +328,10 @@ M2 不增加指令历史备份/恢复、新文档格式、知识图、跨 Sessio
 - `packages/agent/src/session-files.test.ts`：原生多轮/改名/取消/压缩/重开/移动、分支历史与模型上下文、损坏/异项目/重复 ID 拒绝、保存失败停止实例、指令快照。
 - `packages/config/src/system-instructions.test.ts`：安装默认、用户文件完整覆盖、软件目录相对路径、显式恢复默认与配置错误。
 
-实现入口为 `PiSessions`、`session-files.ts`、`createSessionResourceLoader`、`ProjectInstructions` 和 `ProjectService.recoverDatabase`。PiSessions 直接使用原生 SessionManager，随 ProjectRuntime 关闭；Desktop 的正式对话接入在 M5，没有新的 Conversation 服务或可写会话目录清单。空 Session 的标题可以先留在原生内存条目中，首条真实消息后才形成文件。
+实现入口为 `PiSessions`、`session-files.ts`、`createSessionResourceLoader`、`ProjectInstructions` 和 `ProjectService.recoverDatabase`。PiSessions 直接使用原生 SessionManager，随 ProjectRuntime 关闭；Desktop 通过 ChatService 接入，没有独立对话服务或可写会话目录清单。空 Session 的标题可以先留在原生内存条目中，首条真实消息后才形成文件。
 
 数据库预检不直接用普通 SQLite 只读连接打开原文件：SQLite 也可能在只读打开时创建 WAL/SHM。无 WAL 时使用 immutable 只读 URI；有 WAL 时复制主文件与 WAL 到临时检查目录，校验后清理检查副本。显式恢复将原数据库及 WAL/SHM 移入唯一备份目录，再从校验后的资料事实重建。
 
 健康目录直接使用 `SessionManager.listAll(当前项目目录)`；有坏文件时只对通过严格校验的原生条目生成临时 `SessionInfo` 展示信息，不把坏文件交给宽松加载器，也不持久化第二份目录。
 
-生产对话的每轮指令刷新、模型选择及首条消息保存确认由 M4 接入这些能力；M2 的 fake 宿主已验证资源禁用、快照刷新和实际文件同步，尚不代表安装版、真实供应商、断电或磁盘满验收。
+生产运行负责每轮指令刷新、模型选择及首条消息保存确认；自动化覆盖受控资源、快照与文件同步。真实模型和安装版检查见 [发行验收](../RELEASE_VALIDATION.md)，不据此宣称断电或磁盘满行为已验收。

@@ -1,11 +1,6 @@
 # CleoDoc：本地知识原生的中文小说 AI 主笔
 
-> 状态：v0.1 CLI 已完成；v0.2 聚焦现有能力桌面 UI 化；高级创作工作室能力顺延到 v0.3
-> 交付版本：v0.1 CLI 核心 MVP；v0.2 Electron 桌面 UI；v0.3 创作工作室扩展
-> 产品形态：免费、AGPLv3、本地优先；先验证 CLI，再交付跨平台桌面应用  
-> 技术方向：TypeScript Core、SQLite、自研 RAG；v0.2 使用 Electron、React  
-> 技术架构：[TECHNICAL_ARCHITECTURE.md](./TECHNICAL_ARCHITECTURE.md)  
-> 开发计划：[DEVELOPMENT_PLAN.md](./DEVELOPMENT_PLAN.md)
+CleoDoc 免费、AGPLv3、本地优先，当前入口为 Electron Desktop。本文描述产品需求；当前技术实现见 [技术架构](./technical-design/ARCHITECTURE_OVERVIEW.md)，未完成范围见 [待办](./DEVELOPMENT_PLAN.md)。后续工作室需求不代表已经交付，也不沿用旧版本排期。
 
 ## 1. 产品摘要
 
@@ -13,15 +8,7 @@ CleoDoc 是一款面向普通中文用户的文档原生 AI Agent 应用。用�
 
 产品聚焦中文类型小说，长期目标是从一句灵感或零散素材出发，经过阶段性审批，形成一部 8–15 万字、结构完整且设定一致的作品。
 
-交付分为三个版本：
-
-- **v0.1 CLI 核心 MVP**：验证 LLM 对话与文档保存、资料 CRUD，以及 LLM 调用本地 RAG 检索导入资料；正文由受控文档 Tool 读取，尚未进入 RAG 索引。
-- **v0.2 Electron 桌面 UI**：在 CLI 已验证的 Core 上实现 React 三栏工作室，将项目、Markdown/TXT 阅读、资料、配置、对话、Session、Tool、RAG 和项目指令能力 UI 化，不新增创作与版本语义。
-- **v0.3 创作工作室扩展**：承接 CDM/TipTap、Draft、Git 版本、语义 Diff、知识图、阶段 Agent、新 Provider 和新格式导入导出。
-
-本文描述的完整创作体验是长期产品方向；v0.2 的确定范围只以现有能力 UI 化为目标，超出的桌面交互和创作流程均属于 v0.3 或更后版本。
-
-完整桌面产品由三个同等重要的核心组成：
+产品以作品 Agent 与本地知识系统为核心，版本与变更系统是后续支持能力：
 
 - **作品 Agent**：负责资料调研、故事策划、正文创作、一致性检查和修订。
 - **本地知识系统**：以混合 RAG 和结构化关系图管理资料、人物、事件、时间线、伏笔与正文事实。
@@ -60,7 +47,7 @@ CleoDoc 是一款面向普通中文用户的文档原生 AI Agent 应用。用�
 
 采用三栏桌面布局：
 
-v0.2 第一版只实现左侧作品/资料/查询/设置导航、中间 Markdown/TXT 只读阅读区和右侧主笔对话区。以下完整工作室内容中涉及编辑器、大纲、人物、时间线、版本和任务的入口从 v0.3 起再规划，v0.2 不显示占位控件。
+当前界面为作品/资料/设置导航、共享 Markdown/TXT 阅读区和主笔对话区。以下编辑器、大纲、人物、时间线、版本等属于后续工作室需求；未实现功能不显示占位入口。
 
 - **左侧**：作品树、知识库、人物、地点、时间线、情节线、资料、版本和任务。
 - **中间**：正文阅读与编辑、批注、版本对比、Agent 变更预览和证据查看。
@@ -86,7 +73,7 @@ v0.2 第一版只实现左侧作品/资料/查询/设置导航、中间 Markdown
 
 ### 3.2 阶段审批工作流
 
-本节属于 v0.3 及后续版本，不进入 v0.2。
+本节为后续需求，当前尚未提供。
 
 固定工作流为：
 
@@ -99,47 +86,26 @@ v0.2 第一版只实现左侧作品/资料/查询/设置导航、中间 Markdown
 - 用户直接修改的内容生成高优先级候选事实，等待批量确认。
 - 阶段批准自动形成修改记录；用户可以进一步将其命名为正式版本。
 
-### 3.3 Project、Conversation 与 Session
+### 3.3 Project 与 Session
 
-三个概念的产品语义固定为：
+- **Project**：独立写作工程，对应一个项目目录；正文、资料、指令、索引和对话均受项目边界约束。
+- **Session**：一次用户可见的持续对话，对应一份 pi 原生 JSONL。项目可以有多个 Session，支持同时执行并在界面切换。
 
-- **Project**：一项独立写作工程，物理上对应一个项目目录。目录包含项目配置、独立 SQLite 数据库、正文、资料，以及未来由 CleoDoc 管理的 Git 数据。
-- **Conversation**：Project 内一次用户可见、具有独立工作目标的对话。一个 Project 可以包含多个 Conversation；项目创建时默认建立一个主创对话。
-- **Session**：Conversation 内一次连续的有限上下文。一个 Conversation 可以包含多个 Session；触发上下文压缩后关闭当前 Session，并在同一 Conversation 中开启新 Session。
+不维护独立 Conversation 层。压缩更新同一 Session 的原生上下文，保留原始历史，不创建分段 Session。空白 Session 在尚无实际对话时不保留为历史记录。
 
-```text
-Project 1 ── N Conversation 1 ── N Session 1 ── N Message
-```
+同项目的 Session 共享正文、资料与当前项目指令，各自消息和临时讨论隔离。需要长期生效的决定应写入项目文档或指令；对话摘要不是作品事实。
 
-新 Session 是技术上的上下文切换，继续同一工作目标并继承累计摘要；新 Conversation 是用户意图上的任务切换，不继承其他 Conversation 的消息或摘要。上下文长度增长本身只触发新 Session，不构成新建 Conversation 的理由。
+用户不需要手动关闭 Session。项目关闭/程序退出时释放运行对象，长期闲置的 Session 可以自动回收，已保存历史不删除。取消只影响指定 Session。不同 Session 修改同一文件时必须按文件排队并校验内容版本。
 
-用户通常继续使用项目默认的主创对话。在开始独立资料研究、单独评审某一卷、尝试替代故事方案、放弃已有错误假设或希望以干净工作记忆处理新任务时，可以新建 Conversation。
+系统与项目指令更新、模型接口/Key/模型选择变更在下一次操作生效，进行中的操作使用自己的快照。系统指令来自安装默认文件或用户完整替代文件；项目指令仅保存 `.cleo/INSTRUCTIONS.md` 当前内容。
 
-同一 Project 下的所有 Conversation 共享：
+上下文压缩复用 pi 原生方案。压缩期间不能重复提交同一 Session 的操作；失败或取消不能删除原消息、正文或输入草稿。跨 Session 历史查询仍是未确定的后续能力，不能隐式读取其他对话。
 
-- 当前项目指令。
-- 正文、大纲和其他项目文档。
-- 项目资料。
-- 已批准设定、事实及其他项目级知识。
-
-Conversation 的原始消息、Session 摘要和临时讨论结论默认相互隔离。需要长期供多个 Conversation 使用的决定必须保存到 Project 的正文、设定、资料或项目指令中，不能只依赖聊天历史。
-
-产品保留“新 Conversation 按需查询同一 Project 内其他 Conversation 历史”的未来能力，但具体触发方式、Tool、检索范围、权限、数据结构和结果权威等级尚未确定，本阶段不纳入实现要求。当前历史查询只服务于同一个 Conversation 的已关闭 Session，禁止跨项目访问。
-
-会话上下文管理规则：
-
-- 在完整 Agent 回合结束后，系统根据模型 Token 预算自动生成累计交接摘要，并开启干净 Session。
-- 压缩使用独立 LLM 调用；摘要不是作品 Canon，重要内容必须能够回查原始消息。
-- 压缩期间用户可以继续编辑下一条消息，但 Enter 和发送按钮不能提交；提前提交不清空、不排队、不自动发送。
-- 新 Session 按 CleoDoc System Prompt、数据库中的当前项目指令、累计摘要、当前消息的顺序组装上下文。
-- Agent 可以通过受限历史查询 Tool 搜索和分段读取当前 Conversation 中压缩前的具体对话。
-- 压缩失败、取消或应用退出不得丢失旧 Session、原始消息或用户草稿。
-
-详细实现见 [会话上下文压缩与历史回查技术设计](./SESSION_COMPACTION_DESIGN.md)。
+运行与恢复规则见 [Session 运行](./technical-design/CHAT_RUNTIME_DESIGN.md)。
 
 ### 3.4 Draft 写入与精确文本统计
 
-本节属于 v0.3 及后续版本，不进入 v0.2。
+本节为后续需求，当前尚未提供。
 
 未来作品工作室将聊天沟通与文稿产出分开：主笔需要解释、评审或提问时使用普通对话；决定产出文稿时，不在聊天消息中重复正文，而是直接调用 `write_draft` 将内容写入对应的工作 Draft。聊天区域只显示紧凑的写入状态，正文只在 Draft 页面展示。
 
@@ -153,11 +119,13 @@ Conversation 的原始消息、Session 摘要和临时讨论结论默认相互�
 
 主笔收到统计后可以继续调用 `write_draft`，也可以停止 Tool Call 并给出交付说明或询问用户。产品不引入 `finish_draft`；停止写入就是本轮完成。`write_draft` 只写可恢复的工作 Draft，不直接覆盖用户已经批准的正式正文；Draft 进入正式作品仍遵循 ChangeSet、评审和版本规则。
 
-完整协议、统计算法、失败处理和开放决策见[文档处理设计中的 Draft 写入与文本统计](./文档处理设计.md#18-draft-写入与文本统计)。
+完整协议、统计算法、失败处理和开放决策见[文档处理设计中的 Draft 写入与文本统计](./technical-design/文档处理设计.md#18-draft-写入与文本统计)。
 
 ## 4. 本地知识与 RAG 系统
 
-### 4.1 双层知识空间
+### 4.1 项目知识与后续个人资料库
+
+当前只实现项目资料。跨项目个人资料库及引用快照属于后续需求。
 
 - 每部作品拥有完全隔离的项目知识库。
 - 用户另有跨项目个人资料库，用于保存历史、职业、地域和写作方法等通用资料。
@@ -167,18 +135,18 @@ Conversation 的原始消息、Session 摘要和临时讨论结论默认相互�
 
 ### 4.2 资料摄取与增量索引
 
-统一内部文档协议见 [CDM 设计](./CDM_DOCUMENT_FORMAT_DESIGN.md)；资料解析和切片见[资料解析与切片设计](./DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md)；Chunk、FTS5、Embedding 和可替换向量后端见[本地 RAG 设计](./LOCAL_RAG_INGESTION_DESIGN.md)。
+统一内部文档协议见 [CDM 设计](./technical-design/CDM_DOCUMENT_FORMAT_DESIGN.md)；资料解析和切片见[资料解析与切片设计](./technical-design/DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md)；Chunk、FTS5、Embedding 和可替换向量后端见[本地 RAG 设计](./technical-design/LOCAL_RAG_INGESTION_DESIGN.md)。
 
-v0.1 支持粘贴内容以及 TXT、Markdown 导入。DOCX、PDF、网页快照和其他格式等进入对应版本范围后再设计来源定位与解析规则。
+当前支持粘贴内容以及 TXT、Markdown 导入。DOCX、PDF、网页快照和其他格式等进入对应版本范围后再设计来源定位与解析规则。
 
 资料名称和文件保存遵循以下产品规则：
 
 - 一个项目内的资料名称必须唯一；默认使用原始文件名去掉扩展名，用户导入后可以重命名，但不能与已有资料同名。
 - 文件资料在项目中保持原 TXT/Markdown 格式、文件名主体和扩展名；文件名前后空白会被去除，文本编码可以在导入边界规范化为 UTF-8。修改资料名称不修改物理文件名。
 - 不自动为冲突资料编号或改名，也不覆盖已有文件。
-- v0.3 从文件夹导入时允许部分成功：正常文件继续导入，名称冲突或格式不支持的文件单独列入失败列表，由用户处理后重试。
+- 后续文件夹导入应允许部分成功：正常文件继续导入，名称冲突或格式不支持的文件单独列入失败列表，由用户处理后重试。
 
-v0.1 处理流水线：
+当前处理流水线：
 
 1. 解析正文、标题、段落、表格和来源元数据。
 2. 使用临时 CDM 识别结构边界，生成只含纯文本和原文字节范围的 Chunk；临时 CDM 可以在入库后删除。
@@ -187,9 +155,9 @@ v0.1 处理流水线：
 5. 写入 SQLite trigram FTS5 全文索引。
 6. 使用 `node-llama-cpp` 加载与主语言匹配的本地 GGUF 嵌入模型生成向量。
 
-实体、事件、关系、规则和事实候选的抽取与审批属于 v0.3，不是当前摄取流水线的一部分。
+实体、事件、关系、规则和事实候选的抽取与审批属于后续需求，不是当前摄取流水线的一部分。
 
-CDM、领域 JSON 和导入的原始资料是目标事实源；索引可以安全重建。当前 CLI 已有 Markdown/TXT 文档等待明确的 CDM 过渡方案，不进行静默转换。
+CDM、领域 JSON 和导入的原始资料是目标事实源；索引可以安全重建。当前 Markdown/TXT 文档等待明确的 CDM 过渡方案，不进行静默转换。
 
 ### 4.3 混合检索
 
@@ -200,9 +168,9 @@ CDM、领域 JSON 和导入的原始资料是目标事实源；索引可以安�
 3. 融合排序、去重，并按当前任务加权。
 4. 在模型上下文预算内组装证据包，生成当次调用使用的 `RetrievalContext`。
 
-v0.1 已实现其中的资料检索子集：在当前项目和 `material` 范围内并行执行 Exact、trigram FTS 与 Vector 召回，以 RRF 融合、按 Chunk 去重，并应用来源占比和字符预算。关系图、权威、时序和任务重排属于 v0.3。
+当前已实现其中的资料检索子集：在当前项目和 `material` 范围内执行 Exact、trigram FTS 与 Vector 召回，以 RRF 融合、按 Chunk 去重，并应用来源占比和字符预算。关系图、权威、时序和任务重排属于后续需求。
 
-预置检索策略：
+后续任务检索策略：
 
 - **正文创作**：当前场景规划、人物状态、近期章节、文风样本和背景资料。
 - **设定问答**：锁定设定、批准事实、原文证据和相关关系。
@@ -210,9 +178,11 @@ v0.1 已实现其中的资料检索子集：在当前项目和 `material` 范围
 - **资料研究**：用户资料、网页来源、事实声明和矛盾证据。
 - **修订影响分析**：被修改事实及其关系图下游章节和设定。
 
-检索默认在后台运行。用户可以展开查看命中片段、来源、相关度、采用原因及最终发送给模型的内容。
+当前通过资料工具返回检索证据。专门检索 UI 与任务策略尚未实现，未来需要展示命中片段、来源和采用内容。
 
 ### 4.4 设定权威与冲突
+
+以下结构化权威、影响分析与批量审批属于后续需求。
 
 知识优先级固定为：
 
@@ -227,7 +197,7 @@ v0.1 已实现其中的资料检索子集：在当前项目和 `material` 范围
 
 ### 4.5 关系图
 
-v0.3 计划使用 SQLite 关系表和递归查询，不引入独立图数据库：
+后续设计使用 SQLite 关系表和递归查询，不引入独立图数据库：
 
 - 实体：人物、地点、组织、物品和概念。
 - 事件：时间、地点、参与者、原因、结果和来源章节。
@@ -238,7 +208,7 @@ v0.3 计划使用 SQLite 关系表和递归查询，不引入独立图数据库�
 
 ## 5. 版本管理
 
-本节属于 v0.3 及后续版本，不进入 v0.2。
+本节为后续需求，当前尚未提供。
 
 ### 5.1 用户语义
 
@@ -290,7 +260,7 @@ Git 是内部版本引擎，用户只看到：
 
 因此恢复操作本身也可以被撤销。
 
-v0.3 计划支持恢复整个项目或单个文档；片段级恢复后续提供。
+后续设计支持恢复整个项目或单个文档；片段级恢复后续提供。
 
 ### 5.5 Agent 修改与版本
 
@@ -317,7 +287,7 @@ v0.3 计划支持恢复整个项目或单个文档；片段级恢复后续提供
 
 ## 6. 文档语义 Diff
 
-本节属于 v0.3 及后续版本，不进入 v0.2。
+本节为后续需求，当前尚未提供。
 
 ### 6.1 对比场景
 
@@ -350,7 +320,7 @@ Git 负责提供两个版本的文件树和 Blob，CleoDoc 在其上计算文档
 
 ### 6.4 稳定 CDM Node ID
 
-正文使用 CDM 作为目标事实格式。除 Schema 明确声明为样式 Mark 的标签外，其他 Node 都通过 `id` 属性保存稳定标识；`<p>`、`<h1>`、`<li>` 等都可以作为基本文档单位。Node ID 由 CleoDoc 生成，随 CDM 一起进入版本管理，内容修改和移动不改变 ID。LLM 通过 Node ID 插入、替换内容、删除和移动节点，不使用视觉行号。完整规则见 [CDM 设计](./CDM_DOCUMENT_FORMAT_DESIGN.md)和[文档处理设计](./文档处理设计.md)；当前 CLI Markdown 文档的过渡方式尚未确定。
+正文使用 CDM 作为目标事实格式。除 Schema 明确声明为样式 Mark 的标签外，其他 Node 都通过 `id` 属性保存稳定标识；`<p>`、`<h1>`、`<li>` 等都可以作为基本文档单位。Node ID 由 CleoDoc 生成，随 CDM 一起进入版本管理，内容修改和移动不改变 ID。LLM 通过 Node ID 插入、替换内容、删除和移动节点，不使用视觉行号。完整规则见 [CDM 设计](./technical-design/CDM_DOCUMENT_FORMAT_DESIGN.md)和[文档处理设计](./technical-design/文档处理设计.md)；当前 Markdown 文档的过渡方式尚未确定。
 
 书籍类作品使用 `<book>`、可选 `<volume>`、`<chapter>` 和 `<chapter-ref>` 表达逻辑结构，默认每个 Chapter 保存为独立 CDM 文件，由 `book.cdm.xml` 管理卷、章节和顺序。Volume 文件夹只是可选的物理整理方式，不能代替 `<volume>` 语义。论文、新闻和独立专业文章沿用 HTML `<article>`；`<story>`、`<screenplay>` 和 `<series>` 暂不进入 CDM v1。
 
@@ -358,113 +328,44 @@ Git 负责提供两个版本的文件树和 Blob，CleoDoc 在其上计算文档
 
 - 对普通历史版本提供“恢复整个项目”和“恢复此文档”。
 - 对 Agent ChangeSet 提供“全部接受”“按章节接受”“拒绝”和“添加批注”。
-- v0.3 首版不支持按句子接受，以避免形成语义不连贯的正文。
+- 候选首版不支持按句子接受，以避免形成语义不连贯的正文。
 - Diff 结果按两端 revision 和算法版本缓存在 SQLite，可以随时重建。
 
-## 7. 技术架构
+## 7. 技术与数据边界
 
-### 7.1 桌面架构
+- Renderer 通过固定 Typed IPC 调用 Main，不直接访问文件系统、数据库或密钥。
+- 单个应用实例保持一个活动项目；项目内多个 Session 可以并行，事件、审批与工具目标必须保持作用域一致。
+- Agent Loop、模型协议、Session 与压缩复用 pi；CleoDoc 拥有项目业务、文档、资料、授权、本地 RAG 与 UI。
+- CPU 密集的本地 Embedding 在 Worker 运行；索引与缓存可重建，失败不损坏原始内容。
+- 项目清单、目录、JSONL 与指令事实源见 [项目存储](./technical-design/DATABASE_DESIGN.md)，模块关系见 [技术架构](./technical-design/ARCHITECTURE_OVERVIEW.md)。
 
-```text
-React + TypeScript + Markdown/TXT Reader
-          ↓ typed IPC
-Electron Main
-          ↓
-Single-Project Desktop Runtime
-├─ ProjectService
-├─ DocumentService
-├─ Material/MaterialService（SQLite / FTS5 / Vector）
-└─ v0.1 AgentRuntime
-          ↓
-Embedding Worker（node-llama-cpp / GGUF）
-```
+## 8. 当前能力边界
 
-- Renderer 不直接访问文件系统、SQLite 或模型密钥。
-- Electron Main 负责窗口、应用生命周期和系统文件/目录对话框。
-- Desktop Runtime 只调用 v0.1 已验证的 Application Service，并且同一应用实例只保持一个活动 Project。
-- CPU 密集的本地嵌入在独立 Worker 中运行。
-- v0.2 不引入 TipTap、Git、Diff、Graph 或持久化阶段工作流。
+| 领域 | 已提供 | 后续需求 |
+| --- | --- | --- |
+| 作品 | Markdown/TXT 阅读，受控 Markdown 写入与替换 | CDM 作品、编辑器、节点操作、Draft 与批注 |
+| 资料 | TXT/Markdown、粘贴文本、唯一名称、原件保留与本地索引 | 批量文件夹、新格式、个人资料库 |
+| 检索 | 项目内 FTS、Embedding、混合检索与资料工具 | 专门检索/索引管理 UI、知识图与事实权威 |
+| 对话 | 原生 Session/JSONL、并行、停止、压缩、标题与完整历史 | 跨 Session 查询、阶段主笔工作流 |
+| Web | Exa 搜索、公开网页读取与缓存分页 | 用户选择搜索提供商 |
+| 版本 | 内容 Hash 与安全保存 | Git 修改记录、命名版本、评审与语义 Diff |
 
-### 7.2 项目目录
+## 9. 验收标准
 
-```text
-MyNovel.cleo/
-├─ cleo.project.json
-├─ manuscript/
-├─ materials/
-├─ sources/
-│  └─ metadata/
-└─ .cleo/
-   ├─ project.sqlite
-   ├─ blobs/
-   ├─ models/
-   └─ backups/
-```
+### 9.1 当前桌面闭环
 
-v0.2 不改变项目目录的数据语义，也不创建 `.cleo/git`、提案目录或恢复日志。SQLite 中的资料索引仍可从原始资料重建。
+- 创建、打开、切换与关闭新格式项目；拒绝旧格式时不自动改写或删除原数据。
+- 阅读 Markdown/TXT 正文与资料，导入、重命名和删除资料，删除后不再检索到对应索引。
+- 本地 RAG 能从固定中英文资料召回可追溯的证据，检索严格限定当前项目。
+- 显式配置接口与模型，流式对话、并行 Session、取消、原生压缩、重启与完整历史恢复保持一致。
+- 低风险读取无需审批，修改使用明确的资源/操作消息和三种决定；缓存不绕过路径与版本检查。
+- Web 搜索和公开读取不会自动上传整个项目，也不自动导入资料。
+- 密钥不进入项目、YAML、日志、模型结果或已保存的对话；不会静默切换模型与供应商。
+- 安装版的人工验证与真实模型闭环单独记录，自动样例不能替代，见 [发行验收](./RELEASE_VALIDATION.md)。
 
-### 7.3 Agent 运行时
+以下标准适用于后续能力，不作为当前已完成功能的声明。
 
-v0.2 沿用 v0.1 的单一前台 Tool Loop、Conversation/Session、压缩、历史回查、项目 Tool 和 RAG Tool，只增加桌面交互与任务状态展示。OpenAI-compatible 是 v0.2 唯一支持的 Provider；新 Provider、AgentJob、ChangeSet、Checkpoint 和阶段工作流顺延到 v0.3，任何版本都不得静默切换模型或供应商。
-
-## 8. 核心公共类型
-
-- `MaterialSource`：原始文件、网页快照、来源、作用域和版本。
-- `MaterialChunk`：公开 Chunk ID、来源、顺序、纯文本和当前格式对应的原文范围；向量和索引信息使用独立投影。
-- `CanonFact`：事实声明、权威等级、状态、时间范围和证据。
-- `Entity`、`Relation`、`StoryEvent`：实体、关系和时间事件图。
-- `MaterialCandidate`：尚未确认的自动抽取事实或关系。
-- `MaterialConflict`：冲突双方、证据、影响范围和处理状态。
-- `RetrievalProfile`：任务的过滤、召回、排序和预算配置。
-- `RetrievalContext`：一次检索最终采用的知识块、来源和字符总数；普通检索不持久化 Query、候选轨迹或排除项。
-- `AgentJob`：可恢复的 Agent 工作单元。
-- `ChangeSet`：正文或设定补丁、基准版本、影响对象和验证结果。
-- `Checkpoint`：阶段交付物、用户决定和可恢复版本。
-- `ProjectRevision`：Git revision、展示名称、行为主体、阶段和变更统计。
-- `NamedVersion`：用户名称、说明和内部 annotated tag。
-- `DocumentDiff`：两个版本之间的文件、块和行内变化。
-
-## 9. 版本基线
-
-| 领域 | v0.1 基线 | v0.2 目标 | v0.3 顺延方向 |
-| --- | --- | --- | --- |
-| 交互 | CLI 对话、命令和 Tool 审批 | Electron + React 三栏 UI | 完整创作工作室和任务中心 |
-| 作品文档 | Markdown/JSON、安全保存、字符范围读取 | Markdown/TXT 只读展示和现有文档操作 UI | CDM + TipTap、节点编辑、批注和 Draft |
-| 资料 | TXT/Markdown、唯一 title、原件保留 | 现有资料管理和阅读 UI | 文件夹批量导入、DOCX/PDF |
-| RAG | 资料 Chunk、FTS、Embedding、混合检索和三个 RAG Tool | 现有索引、检索和 Tool 状态 UI | 正文、设定、关系图、权威与影响分析 |
-| 历史 | Conversation/Session、压缩和消息回查 | 现有历史和压缩 UI | 版本、语义 Diff、Checkpoint 和阶段审批 |
-| Agent | 单一前台 Tool Loop | 同一 Tool Loop 的桌面交互 | 可恢复的作品阶段工作流 |
-
-实施状态、任务顺序和发布门只在[开发计划](./DEVELOPMENT_PLAN.md)维护。
-
-## 10. 验收标准
-
-### 10.1 v0.1 CLI 与本地 RAG
-
-- 可以创建项目、恢复 Conversation，并在重启后继续创作。
-- 可以导入、查看、重命名和删除 TXT/Markdown 资料；同名 title 明确拒绝。
-- 精确名称、近义描述和资料原文片段能召回对应证据；固定回归语料报告 Vector 与 Hybrid Top-1/Top-5 Recall。
-- 项目检索不会返回其他项目内容；模型不能通过 Tool 指定 Project ID 或内部 Source ID。
-- 离线状态下仍可导入、切片、建立 FTS/Embedding、搜索和浏览资料。
-- LLM 能调用资料列表、混合检索和相邻 Chunk 精读 Tool，并可依据结果继续创作。
-- 删除资料后，其 Chunk、FTS 和向量同步删除；索引损坏可从原始资料重建。
-- 超时、断网、压缩失败和进程退出不会丢失已保存消息、正文或原始资料。
-- Windows、macOS 和 Linux CLI 发行包可以启动并完成核心流程。
-
-### 10.2 v0.2 桌面 UI 闭环
-
-- 用户可以从桌面安装版创建、打开、关闭和继续使用现有项目。
-- 可以查看 Markdown/TXT 作品和资料，阅读过程不改写原文件。
-- 可以通过 UI 完成现有资料导入、重命名、删除、索引、Embedding 和混合检索。
-- 可以配置 OpenAI-compatible，与主笔流式对话，查看 Reasoning，并取消当前生成。
-- 可以新建和恢复 Conversation，查看 Session、触发压缩并在重启后继续工作。
-- 模型可以继续调用现有文档、历史和 RAG Tool；写入和项目指令修改必须由用户批准。
-- 项目指令当前 Revision、历史和恢复可以通过 UI 操作。
-- 一个应用实例只保持一个活动项目，项目切换不会串用消息、审批、任务或检索结果。
-- Windows、macOS 和 Linux 发行物能够启动并完成核心项目打开验证。
-- v0.2 不显示 TipTap、Draft、版本、Diff、知识图、人物设定或任务中心的占位入口。
-
-### 10.3 v0.3 版本与 Diff
+### 9.2 后续版本与 Diff
 
 - 用户无需安装或理解 Git 即可查看修改历史。
 - 连续字符编辑不会产生大量碎片版本。
@@ -477,7 +378,7 @@ v0.2 沿用 v0.1 的单一前台 Tool Loop、Conversation/Session、压缩、历
 - 应用在版本写入或恢复过程中异常退出时，项目能够从恢复日志回到一致状态。
 - 恢复版本后，只重新索引发生变化的文档和知识对象。
 
-### 10.4 v0.3 长篇创作闭环
+### 9.3 后续长篇创作闭环
 
 - 从一句灵感或零散资料可以形成委托书、总纲、作品圣经和样章。
 - 悬疑、言情和科幻基准项目均可完成至少 8 万字正文。
@@ -490,10 +391,10 @@ v0.2 沿用 v0.1 的单一前台 Tool Loop、Conversation/Session、压缩、历
 - 每次 Draft 写入返回符合固定算法版本的本次字符数、字数和标点符号数；普通对话不触发统计。
 - 主笔可以依据实际写入统计继续写作或结束交付，无需调用额外的 `finish_draft`。
 
-## 11. 默认约束
+## 10. 默认约束
 
 - 软件使用 AGPLv3；遵守许可证义务的商业使用仍然被允许。
 - 用户作品不受软件许可证约束，CleoDoc 不使用用户内容训练模型。
 - 用户自备模型密钥或连接本地模型。
 - 对指定在世作者的模仿请求转换为抽象文风特征。
-- 本地 RAG 是当前核心基础设施；版本历史和 Diff 是 v0.3 的长期核心方向，但不因此进入 v0.2。
+- 本地 RAG 是当前核心基础设施；版本历史和 Diff 属于尚未实现的后续创作能力。

@@ -1,6 +1,6 @@
 # CleoDoc Document Model（CDM）设计
 
-> v0.1 基线：最小 CDM Core 与非正式 `draft-1` Schema 已实现；正式 v1 Schema 保持未决
+> 当前基线：最小 CDM Core 与非正式 `draft-1` Schema 已实现，用于资料临时解析。正文仍使用 Markdown/TXT；下文作品协议是后续设计，正式 v1 Schema 与格式迁移尚未完成。
 
 本文定义 CleoDoc 内部统一文档格式的基础方向。CDM 同时适用于导入资料的临时结构化解析、AI 生成内容和用户编写内容，并作为文档展示、编辑、切片、版本比较与格式导出的共同上游。
 

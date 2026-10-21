@@ -1,8 +1,8 @@
 # CleoDoc 本地 RAG 与索引设计
 
-> v0.1 基线：Chunk、FTS、GGUF Embedding、sqlite-vec 精确向量、混合检索与 RAG Tool v2
+> 当前基线：Chunk、FTS、GGUF Embedding、sqlite-vec 精确向量、混合检索与 资料工具
 >
-> 本文 SQL 仍描述当前 Schema v12。M2 的资料表、归属和恢复调整见[数据库与项目存储设计](./DATABASE_DESIGN.md)，方案已通过用户审核，尚未实现。
+> 数据表与字段以 [项目存储设计](./DATABASE_DESIGN.md) 和 `packages/database/src/current-schema.ts` 为准；当前数据库基线为 v1。
 
 本文定义 CleoDoc 如何使用已经生成的纯文本 Chunk 建立本地全文、向量和混合检索，并把 LLM 使用的证据回溯到原始资料。重点回答三个问题：
 
@@ -10,7 +10,7 @@
 2. RAG Tool 向 LLM 暴露哪些 Chunk 信息。
 3. 正式文档中的引用如何通过 Chunk 回到原始 TXT/Markdown。
 
-TXT/Markdown 如何解析为临时 CDM、如何丢弃样式并生成纯文本 Chunk，见[资料解析与切片设计](./DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md)。统一内部文档协议见 [CDM 设计](./CDM_DOCUMENT_FORMAT_DESIGN.md)；数据库表字段见[数据库设计](./DATABASE_DESIGN.md)；LLM 如何选择和调用 Tool，见 [Tool Call 技术设计](./TOOL_CALL_DESIGN.md)；实施顺序只在[开发计划](./DEVELOPMENT_PLAN.md)维护。
+TXT/Markdown 如何解析为临时 CDM、如何丢弃样式并生成纯文本 Chunk，见[资料解析与切片设计](./DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md)。统一内部文档协议见 [CDM 设计](./CDM_DOCUMENT_FORMAT_DESIGN.md)；数据库表字段见[数据库设计](./DATABASE_DESIGN.md)；LLM 如何选择和调用 Tool，见 [Tool Call 技术设计](./TOOL_CALL_DESIGN.md)；未完成事项只在[开发计划](../DEVELOPMENT_PLAN.md)维护。
 
 ## 1. 设计目标
 
@@ -19,11 +19,11 @@ TXT/Markdown 如何解析为临时 CDM、如何丢弃样式并生成纯文本 Ch
 - 采用自研薄 RAG 编排，不让 LangChain.js 或 LlamaIndex.TS 内部对象成为领域模型或存储格式。
 - cdm 是不依赖 Project、Database、RAG、Agent、Electron、DOM 或 TipTap 的叶子协议包。
 - Document Ingestion 依赖 CDM 和注入的 Tokenizer，输出纯文本 ChunkDraft，不访问 SQLite 或 node-llama-cpp。
-- RAG Core 从纯文本 Chunk 开始，不解析或持久化 CDM。业务通过资料/检索用例使用 RAG，Agent 不直接获得 Repository；当前服务与 pi 目标用例归属分别见技术架构和迁移方案。
-- M1 后，资料导入、删除及检索用例位于 project；material 保留资料规则、Tokenizer、索引和存储适配能力，经 MaterialCapabilities 注入业务服务。Desktop 与旧 Agent 工具使用同一套 project 服务。
+- RAG Core 从纯文本 Chunk 开始，不解析或持久化 CDM。业务通过资料/检索用例使用 RAG，Agent 不直接获得 Repository；业务归属见 [技术架构](./ARCHITECTURE_OVERVIEW.md)。
+- 资料导入、删除及检索用例位于 project；material 保留资料规则、Tokenizer、索引和存储适配能力，经 MaterialCapabilities 注入业务服务。Desktop 与 Agent 工具使用同一套 project 服务。
 - 检索先按项目、资料类型和访问范围过滤，融合全文与向量结果后去重，并在证据预算内组装仅含最终采用证据的 RetrievalContext。
-- 原设计提出全文与向量并行召回；当前代码顺序执行 Exact、FTS 和 Embedding/Vector，详见[技术架构第 7 节](./TECHNICAL_ARCHITECTURE.md#7-资料文档协议与本地-rag)。并行是设计目标，不是当前实现结论，本次文档整理不修改执行顺序。
-- 本地 GGUF 同时负责 Tokenize 和向量推理；归一化 Float32Array 以 Little-Endian BLOB 保存，sqlite-vec 通过可替换 VectorIndex 适配执行精确余弦检索。v0.1 不创建 vec0、不实现 ANN、不引入独立向量数据库。
+- 当前 `MaterialIndexer.searchHybrid` 顺序执行 Exact、FTS 和 Embedding/Vector 召回，再融合排序。是否并行只在实际性能需要时评估。
+- 本地 GGUF 同时负责 Tokenize 和向量推理；归一化 Float32Array 以 Little-Endian BLOB 保存，sqlite-vec 通过可替换 VectorIndex 适配执行精确余弦检索。当前不创建 vec0、不实现 ANN、不引入独立向量数据库。
 - 检索结果在内部可解释资料、原文范围、相关度和命中通道；测试覆盖精确名称、近义描述、正文召回、跨项目隔离和 RetrievalContext 组装。
 
 ### 正确性目标
@@ -49,8 +49,8 @@ CleoDoc 的 RAG 面向单机桌面应用以及未来可能的移动端、嵌入�
 4. **不为每个 Chunk 创建文件。** 正式 Chunk 正文和定位字段直接保存在 SQLite；当前 `.cleo/derived/chunks/<source-id>.chunks.json` 只是按 Source 汇总的临时检查产物，不是 RAG 存储层。
 5. **FTS5 与 Chunk 使用 External Content 模式。** FTS 索引通过整数 `rowid` 引用 `material_chunks`，不另存一份业务正文。
 6. **Embedding 与 Chunk 分表。** 一个 Chunk 可以针对不同模型生成不同向量；但切片长度由当前模型的 Tokenizer 决定，模型、Tokenizer 或输入上限变化时可能需要重新切片。
-7. **v0.1 使用 sqlite-vec 的稳定基础函数。** 向量以 Float32 Little-Endian BLOB 保存在普通 SQLite 表中，经元数据过滤后由 `vec_distance_cosine()` 执行精确余弦检索。
-8. **v0.1 不创建 `vec0`，也不实现 ANN。** `sqlite-vec` 只能位于 `VectorIndex` SQLite Adapter 后面，不能渗透到领域类型和事实文件；SQLite vec1 继续保持观察。
+7. **当前使用 sqlite-vec 的稳定基础函数。** 向量以 Float32 Little-Endian BLOB 保存在普通 SQLite 表中，经元数据过滤后由 `vec_distance_cosine()` 执行精确余弦检索。
+8. **当前不创建 `vec0`，也不实现 ANN。** `sqlite-vec` 只能位于 `VectorIndex` SQLite Adapter 后面，不能渗透到领域类型和事实文件；SQLite vec1 继续保持观察。
 9. **Embedding 使用 `node-llama-cpp` 加载 GGUF。** 同一个 GGUF 提供 Tokenizer 和向量推理，切片不再使用字符数作为硬上限。
 10. **Source 的语言是列表。** 当前根据主要语言选择中文或英文 Embedding 模型，多语言资料分别生成多套 Embedding 的逻辑暂缓实现。
 
@@ -185,30 +185,13 @@ countDocumentTokens(chunk.content) <= tokenizer.maxInputTokens
 - **索引重建**：从已有 Chunk 重建 FTS 或 Embedding，不影响身份。
 - **Chunk 重建**：重新解析原始资料并切片，可能影响身份，当前不实现自动迁移。
 
-数据库内部通过 `sources.id + chunk_id` 找到 Chunk 记录，再以该记录的 `start_offset`、`end_offset` 和 Source 的 `content_hash` 回到原始 TXT/Markdown。`sources.id` 是内部关联身份，不进入 LLM Tool Result；长期引用不能指向临时 CDM Node、FTS Row ID、Embedding 行或绝对文件路径。
+数据库内部通过 `material_sources.id + chunk_id` 找到 Chunk 记录，再以该记录的 `start_offset`、`end_offset` 和 Source 的 `content_hash` 回到原始 TXT/Markdown。`material_sources.id` 是内部关联身份，不进入 LLM Tool Result；长期引用不能指向临时 CDM Node、FTS Row ID、Embedding 行或绝对文件路径。
 
 ## 6. SQLite 与 FTS5
 
 ### 6.1 Chunk 内容表
 
-Source 和 Chunk 的完整字段说明以[数据库设计](./DATABASE_DESIGN.md)为准。RAG 依赖的最小 Chunk 关系为：
-
-```sql
-CREATE TABLE material_chunks (
-  chunk_rowid     INTEGER PRIMARY KEY,
-  chunk_id        TEXT NOT NULL UNIQUE,
-  source_id       TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-  ordinal         INTEGER NOT NULL,
-  content         TEXT NOT NULL,
-  start_offset    INTEGER NOT NULL,
-  end_offset      INTEGER NOT NULL,
-  chunker_version TEXT NOT NULL,
-  created_at      TEXT NOT NULL,
-  UNIQUE (source_id, ordinal)
-);
-```
-
-该表属于当前 Schema v12。Repository 写入前校验 Source Hash、资料字节长度、Chunk 顺序和原文范围，并在一个短事务中替换同一 Source 的完整 Chunk 集合。
+Source 和 Chunk 的完整字段以 [数据库设计](./DATABASE_DESIGN.md) 为准。`material_chunks.source_id` 引用 `material_sources.id`；每个 Chunk 保存内容 Hash、顺序和原文字节范围。Repository 写入前校验资料版本、字节长度及范围，在短事务中替换同一资料的 Chunk 集合。
 
 ### 6.2 External Content FTS
 
@@ -230,50 +213,23 @@ CREATE VIRTUAL TABLE material_chunk_fts USING fts5(
 - 普通中文片段优先使用 FTS5 trigram。
 - 两字人名、短别名、编号和精确专名不能只依赖 trigram，应使用标题、人名、别名等精确字段索引补充。
 - 查询必须先限制当前项目和允许的资料范围，再召回正文。
-- RAG Tool v2 返回项目内唯一的资料 `title`、稳定 `chunkId` 和纯文本 `content`，不返回内部 `sources.id`、临时 CDM、标题路径、字节范围、SQLite Row ID、内部 FTS Rank 或实现表名。
+- 资料工具 返回项目内唯一的资料 `title`、稳定 `chunkId` 和纯文本 `content`，不返回内部 `material_sources.id`、临时 CDM、标题路径、字节范围、SQLite Row ID、内部 FTS Rank 或实现表名。
 
 ## 7. Embedding 与向量存储
 
 ### 7.1 数据模型
 
-Embedding 与 Chunk 分离，避免模型升级污染正文和 FTS：
+Embedding 与 Chunk 分离：`embedding_models` 保存模型自然身份，`chunk_embeddings` 关联模型、Chunk、内容 Hash 和向量。具体约束由 [数据库设计](./DATABASE_DESIGN.md) 与当前 Schema 源码维护，不在这里复制建表语句。
 
-```sql
-CREATE TABLE embedding_models (
-  embedding_model_rowid INTEGER PRIMARY KEY,
-  model_name              TEXT NOT NULL,
-  revision                TEXT NOT NULL,
-  created_at              TEXT NOT NULL,
-  UNIQUE (model_name, revision)
-);
+`(model_name, revision)` 是模型的自然唯一身份；同名模型升级后登记新的 Revision，不覆盖旧向量。`embedding_model_rowid` 只是 SQLite 内部整数关联键，不进入配置、日志或 RAG 公共接口。运行时 `modelId` 可继续用于诊断和 Worker 命名，但不写入模型表。模型表不保存 `model_hash`、维度、距离算法或推理运行参数。向量维度由 `length(embedding) / 4` 或 `vec_length(embedding)` 得到，同一模型行号下的维度一致性由 Repository 校验。
 
-CREATE TABLE chunk_embeddings (
-  embedding_model_rowid INTEGER NOT NULL,
-  chunk_rowid            INTEGER NOT NULL,
-  content_hash           TEXT NOT NULL,
-  embedding              BLOB NOT NULL
-    CHECK (length(embedding) > 0 AND length(embedding) % 4 = 0),
-  created_at             TEXT NOT NULL,
-  PRIMARY KEY (embedding_model_rowid, chunk_rowid),
-  FOREIGN KEY (embedding_model_rowid)
-    REFERENCES embedding_models(embedding_model_rowid) ON DELETE CASCADE,
-  FOREIGN KEY (chunk_rowid)
-    REFERENCES material_chunks(chunk_rowid) ON DELETE CASCADE
-);
-
-CREATE INDEX chunk_embeddings_chunk_rowid
-  ON chunk_embeddings(chunk_rowid);
-```
-
-`(model_name, revision)` 是模型的自然唯一身份；同名模型升级后登记新的 Revision，不覆盖旧向量。`embedding_model_rowid` 只是 SQLite 内部整数关联键，不进入配置、CLI、日志或 RAG 公共接口。运行时 `modelId` 可继续用于诊断和 Worker 命名，但不写入模型表。模型表不保存 `model_hash`、维度、距离算法或推理运行参数。向量维度由 `length(embedding) / 4` 或 `vec_length(embedding)` 得到，同一模型行号下的维度一致性由 Repository 校验。
-
-向量由 `node-llama-cpp` 在 Worker 中运行本地 GGUF 模型生成，以无头部的 IEEE 754 Float32 Little-Endian 连续 BLOB 保存，不使用 JSON 数组。v0.1 中文模型为 `BAAI/bge-small-zh-v1.5`，英文模型为 `BAAI/bge-small-en-v1.5`；具体 Revision 由 `embedding_models` 登记。`material_chunks.content_hash` 记录当前 Chunk 纯文本 Hash，`chunk_embeddings.content_hash` 记录生成该向量时的 Hash；两者不一致时向量过期。原始空间约为 `Chunk 数量 × 维度 × 4 字节`，尚未包含 SQLite 页、索引和元数据开销。
+向量由 `node-llama-cpp` 在 Worker 中运行本地 GGUF 模型生成，以无头部的 IEEE 754 Float32 Little-Endian 连续 BLOB 保存，不使用 JSON 数组。当前中文模型为 `BAAI/bge-small-zh-v1.5`，英文模型为 `BAAI/bge-small-en-v1.5`；具体 Revision 由 `embedding_models` 登记。`material_chunks.content_hash` 记录当前 Chunk 纯文本 Hash，`chunk_embeddings.content_hash` 记录生成该向量时的 Hash；两者不一致时向量过期。原始空间约为 `Chunk 数量 × 维度 × 4 字节`，尚未包含 SQLite 页、索引和元数据开销。
 
 写入时，Little-Endian 平台将 `Float32Array` 的有效内存范围映射为 `Uint8Array`，绑定到 `vec_f32(?)` 进行格式校验后保存。实现必须在边界确认本机字节序，非 Little-Endian 平台显式转换。Query Embedding 使用同一协议作为查询参数，不写入数据库。
 
-### 7.2 v0.1 查询方式
+### 7.2 当前查询方式
 
-v0.1 采用可解释、容易验证的精确搜索：
+当前采用可解释、容易验证的精确搜索：
 
 1. SQLite 按当前项目、资料类型、访问范围和 Source 状态过滤候选。
 2. 通过当前模型的 `model_name + revision` 解析内部 `embedding_model_rowid`，只选择该模型且 `chunk_embeddings.content_hash = material_chunks.content_hash` 的向量。
@@ -301,7 +257,7 @@ interface VectorIndex {
 
 ## 8. sqlite-vec 与 SQLite vec1 的选择
 
-两者都是 SQLite 扩展，不是独立向量数据库服务。以下比较只记录 v0.1 选型依据，不代表未来版本状态判断；升级前必须重新评测当时版本。
+两者都是 SQLite 扩展，不是独立向量数据库服务。以下比较只记录当时选型依据，不代表未来版本状态判断；升级前必须重新评测当时版本。
 
 | 维度 | sqlite-vec | SQLite vec1 |
 |---|---|---|
@@ -311,15 +267,15 @@ interface VectorIndex {
 | 平台目标 | 桌面、移动端、WASM 和嵌入式平台已有明确支持路径 | C 实现可移植，x86/ARM 有 SIMD；官方仍说明测试不足，WASM SIMD 等能力尚在路线图中 |
 | 向量类型 | Float32、Int8、Bit | 当前以 Float32 为主 |
 | ANN | 当前 `vec0` 是穷举式精确 KNN，不提供可作为基线的 ANN | IVFADC/OPQ，需要训练、参数选择和通常必需的重排 |
-| CleoDoc 当前结论 | v0.1 使用基础向量校验和距离函数，不使用 `vec0` 或实验性 ANN | 保持观察，成熟后通过相同接口评测 |
+| CleoDoc 当前结论 | 当前使用基础向量校验和距离函数，不使用 `vec0` 或实验性 ANN | 保持观察，成熟后通过相同接口评测 |
 
 最终选型：
 
-- **现在：SQLite 普通表 + Float32 Little-Endian BLOB + sqlite-vec 精确余弦。** 这是 v0.1 正式设计。
+- **现在：SQLite 普通表 + Float32 Little-Endian BLOB + sqlite-vec 精确余弦。** 这是当前查询方式。
 - **sqlite-vec 的当前边界。** 只使用 `vec_f32()`、`vec_length()` 和 `vec_distance_cosine()`；不创建 `vec0`，不让固定维度虚拟表成为领域存储。必须锁定确切版本，因为官方仍标记为 pre-v1。
 - **后续候选：SQLite vec1。** 官方维护是长期优势，但当前测试、打包和 ANN 训练复杂度不适合作为 CleoDoc 首版基础设施。
 - 引入 `vec0`、vec1 或 ANN 前，必须用相同数据集比较 Top-K 召回、P50/P95 延迟、索引时间、内存、磁盘和各目标平台安装包增量。
-- CLI 实现必须使用支持 `node:sqlite.loadExtension()` 的 Node.js 版本；Windows、macOS 和 Linux 发布前分别验证扩展加载与签名。扩展加载失败不得损坏 Chunk、FTS 或原始资料，并应返回明确的向量检索不可用错误。
+- Desktop 运行时必须使用支持 `node:sqlite.loadExtension()` 的 Node.js 版本；Windows、macOS 和 Linux 发布前分别验证扩展加载与签名。扩展加载失败不得损坏 Chunk、FTS 或原始资料，并应返回明确的向量检索不可用错误。
 
 官方参考：
 
@@ -357,7 +313,7 @@ flowchart LR
 
 ### 9.1 RAG Tool Result
 
-RAG Tool v2 向 LLM 返回纯文本证据和允许公开的资料选择信息：
+资料工具 向 LLM 返回纯文本证据和允许公开的资料选择信息：
 
 ```json
 {
@@ -367,7 +323,7 @@ RAG Tool v2 向 LLM 返回纯文本证据和允许公开的资料选择信息：
 }
 ```
 
-`title` 在一个项目内唯一，用户可以在导入后修改；CleoDoc 在 Tool 执行边界把 title 解析为内部 `sources.id`。默认不向 LLM 返回 Source UUID、Source Hash、原文字节范围、SQLite Row ID、FTS Rank、绝对路径、临时 CDM 或 Node ID。LLM 只需要复制 Tool 明确返回的 `title` 与 `chunkId`，但模型仍可能填写不存在或不匹配的值，因此后续写入正式文档时必须重新验证。
+`title` 在一个项目内唯一，用户可以在导入后修改；CleoDoc 在 Tool 执行边界把 title 解析为内部 `material_sources.id`。默认不向 LLM 返回 Source UUID、Source Hash、原文字节范围、SQLite Row ID、FTS Rank、绝对路径、临时 CDM 或 Node ID。LLM 只需要复制 Tool 明确返回的 `title` 与 `chunkId`，但模型仍可能填写不存在或不匹配的值，因此后续写入正式文档时必须重新验证。
 
 ### 9.2 Reference 与原文回溯
 
@@ -425,15 +381,15 @@ CleoDoc 自动检查 Source、Chunk、归属关系、项目范围和原始文件
 
 ## 11. 版本范围
 
-### v0.1
+### 当前范围
 
 - 将 TXT、Markdown 解析为可删除的临时 CDM，固定丢弃纯展示样式。
 - 检测符合长度下限的 `<p>` 与 `<blockquote>` 正文块语言，并以 `languages` 列表保存；当前按主要语言选择中文或英文 GGUF 模型。
 - 使用 Embedding 模型自身的 Tokenizer 实现确定性 Baseline Chunk：超长块在 Token 上限前向前寻找自然边界，同一标题区域内的小块按 Token 上限贪心向前合并，并保留连续原文字节范围。
 - 使用 `node-llama-cpp` 加载 GGUF，并以同一模型完成 Tokenize 与 Embedding。
 - 实现 `material_chunks.content_hash`、`embedding_models`、`chunk_embeddings`、Float32 Little-Endian BLOB，以及基于 sqlite-vec 的精确余弦检索。
-- 使用 FTS 与向量的混合召回、内存 `RetrievalContext`，并通过三个 RAG Tool 提供资料列表、混合检索和相邻 Chunk 精读。Application Service 与 Tool v2 使用项目内唯一 title 选择资料并在内部解析为 `sources.id`；LLM 可见 JSON 不包含 Source UUID。
-- 数据库内部通过 `sources.id + chunk_id` 校验归属并回溯 TXT/Markdown 原文；内部 Source UUID 不对 LLM 公开。
+- 使用 FTS 与向量的混合召回、内存 `RetrievalContext`，并通过三个 RAG Tool 提供资料列表、混合检索和相邻 Chunk 精读。项目业务与资料工具 使用项目内唯一 title 选择资料并在内部解析为 `material_sources.id`；LLM 可见 JSON 不包含 Source UUID。
+- 数据库内部通过 `material_sources.id + chunk_id` 校验归属并回溯 TXT/Markdown 原文；内部 Source UUID 不对 LLM 公开。
 - 使用 sqlite-vec 的稳定基础函数，不创建 `vec0`，不引入 vec1，不实现 ANN。
 
 ### 后续版本

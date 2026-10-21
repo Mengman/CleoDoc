@@ -1,10 +1,6 @@
 # CleoDoc 软件配置设计
 
-> pi 迁移继续以 config 和 Desktop 系统安全凭据为唯一配置/密钥来源，不自动启用 pi 用户目录中的配置、凭据或扩展。模型协议迁入 pi；设置映射、制品约束与禁用隐式 fallback 见[迁移详细方案第 4 节](./PI_AGENT_MIGRATION_DESIGN.md#4-pi-sdk-接入)。本文字段仍为当前实现，映射在实施阶段同步。
-
-> v0.1 基线：默认 YAML、用户字段覆盖、进程内只读快照
->
-> 配置格式：YAML
+配置以 CleoDoc YAML 与 Desktop 系统安全凭据为唯一来源，不自动加载 pi 用户目录中的配置、凭据或扩展。模型协议由 pi 提供，运行映射见 [Session 运行](./CHAT_RUNTIME_DESIGN.md)。
 
 ## 1. 配置边界
 
@@ -27,7 +23,7 @@ CleoDoc 把“配置”和“运行状态”分开保存：
 
 ### 1.1 系统指令选择
 
-配置 Schema 与文本读取已在 M2 实现；界面选择入口仍待接入。默认系统指令随软件安装，位于公共资源目录的 `system.md`，默认不向用户展示。用户使用自定义版本时选择另一份 UTF-8 文本文件，不修改安装自带文件。
+配置与文本读取已实现，界面选择入口仍待接入。默认系统指令随软件安装，位于公共资源目录的 `system.md`，默认不向用户展示。用户使用自定义版本时选择另一份 UTF-8 文本文件，不修改安装自带文件。
 
 用户软件配置使用 `agent.systemInstructionFile`，默认 null。null 或未设置表示使用安装自带的 system.md；路径表示选用用户文件，其内容完整替代默认系统指令，不进行正文合并。绝对路径直接使用，相对路径相对于 CleoDoc 用户配置目录解析，不相对于当前项目；该选择对所有项目生效。
 
@@ -155,20 +151,10 @@ debug:
 
 - 项目级配置尚未实现。资料切片属于 CleoDoc 的系统级 Baseline，不放进项目配置；有效切片配置仍必须参与索引版本判断。
 
-## M2 系统指令选择
+## 6. 运行映射与生效时间
 
-`agent.systemInstructionFile` 默认为 `null`，表示读取安装资源 `system.md`（开发环境为 `resources/system.md`）。设置为非空文件路径后，该文件完整替代默认系统指令；相对路径以 CleoDoc 软件配置目录为基准。通过 `SoftwareConfigService.saveSystemInstructionFile` 设置或清除选择，不修改安装文件，也不把指令正文写入 YAML。
+系统指令通过 `SoftwareConfigService.saveSystemInstructionFile` 设置或清除选择，不修改安装文件、不在 YAML 保存指令正文；文件读取规则见 §1.1。
 
-所选路径类型错误、空路径、缺文件、不可读或非 UTF-8 时返回 CONFIG_ERROR，不能静默恢复默认指令。YAML 无法解析时也报错，避免丢失系统指令选择。项目指令独立保存于 .cleo/INSTRUCTIONS.md；每轮开始前读入明确快照，生产运行调用点由 M4 接入。
+`agent.compaction` 使用 pi 原生 `enabled`、`reserveTokens`、`keepRecentTokens`。`connectionMs` 映射到原生 `retry.provider.timeoutMs`，`overallMs` 限制整轮操作；输出 Token 和取消复用 pi 能力，流适配仅做错误脱敏。
 
-## M4 pi 接入
-
-agent.compaction 直接使用 pi 原生 enabled、reserveTokens、keepRecentTokens；旧分段摘要字段已删除。旧 context 预算字段和估算器已删除。选中的 Provider 或模型不存在时保留原选择并报告，不替换成默认模型；运行入口明确失败。凭据继续由安全存储提供，仅注入 ModelRuntime 的内存凭据，不另存 pi 配置。详见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
-
-新的 pi 链路将 connectionMs 映射到原生 retry.provider.timeoutMs，不再另建连接计时器；overallMs 仍限制整轮操作。旧 streamIdleMs 字段已删除；当前不另建响应体空闲计时器。输出 Token 和取消使用 pi 原生能力，流适配仅处理错误脱敏。
-
-## M5 Desktop 接入
-
-模型设置不再调用旧 ProviderService；向 Renderer 提供已配置模型目录和明确选中值，不返回已存密钥。凭据按 Provider 身份读取，不把 OpenAI-compatible 密钥交给其他 Provider。设置页导航保留 Session 工作区，更新在下一次操作前生效。生产装配与验收见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。
-
-旧 CLI 日志移除后，未被运行时消费的 debug.enabled 同步删除，不保留无效开关。
+Desktop 向 Renderer 提供声明的模型目录、明确选中值和密钥配置状态。凭据按 Provider 提供给独立运行时内存；选中模型或 Key 不可用时失败。变更在下一次操作生效，进行中的操作使用快照。生产装配见 [Desktop 对话接入](./CHAT_RUNTIME_DESIGN.md)。

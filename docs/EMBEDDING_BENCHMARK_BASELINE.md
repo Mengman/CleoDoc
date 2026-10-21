@@ -1,34 +1,8 @@
-# Embedding CPU/GPU 基准
+# Embedding CPU/GPU 测量记录
 
-本文记录 CleoDoc v0.1 本地 Embedding 的可重复 Baseline。它用于发现后续模型、推理参数、SQLite Schema 或向量检索实现造成的性能回退，不作为跨设备的绝对性能承诺。
+本文保留 2026-08-10 的固定模型测量数据，用于理解当时的 CPU/GPU 取舍，不代表当前版本已重新测得的性能。原 CLI benchmark 入口已删除，当前没有可直接运行的基准命令；正式性能比较需要恢复独立测量入口并重新测量，不复用历史成绩作当前验收结论。
 
-> 2026-10-21：旧 CLI 和 benchmark 命令已移除。下列命令仅记录当时的测量方式，不能在当前仓库执行；本地 RAG、Tokenizer 与 Embedding Worker 仍保留。
-
-## 1. 历史运行方式
-
-CPU：
-
-```text
-npm run cleo -- embedding benchmark zh
-npm run cleo -- embedding benchmark en
-```
-
-GPU：
-
-```text
-npm run cleo -- embedding benchmark zh --gpu
-npm run cleo -- embedding benchmark en --gpu
-```
-
-可选参数：
-
-- `--gpu`：启用 llama.cpp 的 `gpu: "auto"` 和 `gpuLayers: "auto"`；未提供时强制使用 CPU。
-- `--copies <数量>`：每篇固定文档在临时数据库中生成多少个候选 Chunk，默认 16。
-- `--runs <数量>`：每条 Query 重复执行多少次 SQLite 精确向量查询，默认 20。
-
-GPU 基准会输出 llama.cpp 实际选择的后端和实际卸载层数。如果 `--gpu` 没有卸载任何模型层，命令会失败，不会把 CPU 回退结果误记为 GPU 成绩。命令使用当前配置的模型，并输出模型 ID、名称和 Revision。所有资料、Chunk 和向量写入操作系统临时目录，完成后删除，不修改用户项目。
-
-## 2. 测量方法
+## 1. 当时的测量方法
 
 - 模型加载：创建 `node-llama-cpp`、加载 GGUF 和创建 Embedding Context 的总耗时。
 - 首次 Chunk 推理：模型加载后第一次 Document Embedding 的耗时，包含 GPU Shader/Pipeline 等首次初始化成本。
@@ -42,7 +16,7 @@ GPU 基准会输出 llama.cpp 实际选择的后端和实际卸载层数。如�
 
 模型加载时间容易受到运行顺序、操作系统文件缓存和动态库冷启动影响。稳态延迟适合判断持续索引吞吐，首次推理则更接近用户首次使用的等待。两者必须同时保留。
 
-## 3. 2026-08-10 Baseline
+## 2. 2026-08-10 测量
 
 环境：
 
@@ -53,7 +27,7 @@ GPU 基准会输出 llama.cpp 实际选择的后端和实际卸载层数。如�
 - sqlite-vec v0.1.9
 - `--copies 16 --runs 20`，共 96 个候选 Chunk
 
-### 3.1 中文 `bge-small-zh-v1.5-q8_0`
+### 2.1 中文 `bge-small-zh-v1.5-q8_0`
 
 模型身份：`BAAI/bge-small-zh-v1.5 @ v1.5-q8_0`，512 维。GPU auto 实际使用 Vulkan，卸载 5 层。
 
@@ -75,7 +49,7 @@ GPU 基准会输出 llama.cpp 实际选择的后端和实际卸载层数。如�
 | Hybrid Top-5 Recall | 100.0% | 100.0% | 一致 |
 | 结果可追溯性 | 通过 | 通过 | 一致 |
 
-### 3.2 英文 `bge-small-en-v1.5-q8_0`
+### 2.2 英文 `bge-small-en-v1.5-q8_0`
 
 模型身份：`BAAI/bge-small-en-v1.5 @ v1.5-q8_0`，384 维。GPU auto 实际使用 Vulkan，卸载 13 层。
 
@@ -97,7 +71,7 @@ GPU 基准会输出 llama.cpp 实际选择的后端和实际卸载层数。如�
 | Hybrid Top-5 Recall | 100.0% | 100.0% | 一致 |
 | 结果可追溯性 | 通过 | 通过 | 一致 |
 
-## 4. 当前结论
+## 3. 测量结论的适用边界
 
 - 这台 AMD GPU 在稳态 Embedding 上有明显收益：中文约 9.8 倍，英文约 7.4 倍。
 - GPU 的模型加载和首次推理明显慢于 CPU。只处理极少量文本时，启动成本可能抵消加速收益。

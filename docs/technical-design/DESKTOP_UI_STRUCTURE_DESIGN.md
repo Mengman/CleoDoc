@@ -4,7 +4,7 @@
 >
 > 本文只确定界面层级、区域职责和共享关系，不冻结视觉样式、尺寸、颜色、间距或具体控件。任何设计图仍然只是阶段性参考。
 
-> v0.2 收尾阶段只维护当前界面。v0.3 才引入本文件第 4.6 节的 UI 技术方案并迁移已有页面；任何新增可见元素仍需得到用户明确授权。
+> 当前 Renderer 已使用 Tailwind、shadcn/ui 和 Radix UI。本文记录有效结构；未实现功能不自动获得 UI 变更授权。
 
 ## 1. 设计目标
 
@@ -63,7 +63,7 @@ CleoDoc 桌面窗口
 
 设置入口在视觉上可以与作品、资料入口分组，但仍然属于同一个全局导航区。
 
-查询等其他 v0.2 能力的具体导航归属尚未在本文确定。在得到新的 UI 决策前，不因其业务存在而自动增加新的顶级导航入口。
+检索等其他能力的具体导航归属尚未在本文确定。在得到新的 UI 决策前，不因其业务存在而自动增加新的顶级导航入口。
 
 ## 4.5 状态栏
 
@@ -73,7 +73,7 @@ CleoDoc 桌面窗口
 
 资料导入已接入该模式：存在进行中的导入、未确认的导入失败，或最近一次导入仍在短暂保留窗口内时，状态栏在“就绪”之后显示一个图标加阶段文本的控件（例如“正在导入 · 切片”）；三种情况都不成立时该控件不渲染。点击该控件切换资料区导入历史面板的展开与折叠，并在需要时先把左栏切到资料导航；这一次点击同时确认已报告的失败。导入结果本身仍以资料列表和导入历史为准，状态栏不重复提供删除、重试或原始数据。
 
-## 4.6 UI 技术方案（v0.3）
+## 4.6 UI 技术方案
 
 ### 技术栈与职责
 
@@ -83,11 +83,9 @@ Renderer 在现有 Electron + React + TypeScript 基础上采用以下组合：
 - **shadcn/ui**：按需生成并维护在仓库中的基础组件源码。它是 CleoDoc 的通用组件层，不作为外部黑盒主题库使用。
 - **Radix UI**：提供 Dialog、AlertDialog、DropdownMenu、Popover、Select、Tabs、ScrollArea、Tooltip 等无障碍交互原语；shadcn 已采用的 Radix primitive 直接复用，不建立重复的通用组件体系。
 
-三者只能位于 `apps/desktop` Renderer。Main、Preload、CLI 和 `packages/*` 不得依赖 DOM、Tailwind、shadcn/ui 或 Radix UI。
+三者只能位于 `apps/desktop` Renderer。Main、Preload 和 `packages/*` 不得依赖 DOM、Tailwind、shadcn/ui 或 Radix UI。
 
-阶段一已完成 Renderer 构建接入：Tailwind 通过 Renderer Vite 插件处理，并继续由 `index.html` 外链加载；`components.json` 和 `components/ui/` 是 shadcn 源码的唯一配置与目录位置。Renderer 的 `@` 别名指向其 `src` 目录，供组件源码使用。当前只导入 Tailwind 的 theme 与 utilities，不导入 Preflight，避免其全局重置影响尚未迁移的手写页面。
-
-阶段三已按需生成 Button、Input、Textarea、Select、Tabs、Dialog、AlertDialog、DropdownMenu、Popover、Tooltip、ScrollArea、Progress、Badge 和 Toast（Sonner）。这些组件使用 Radix UI、`class-variance-authority`、`clsx`、`tailwind-merge` 与 `tw-animate-css`。除已获授权的设置页主题下拉菜单外，它们尚未导入业务页面。Tailwind 的 `dark:` 变体由 Renderer 的 `data-theme="dark"` 驱动；Toast 同样读取该属性，不使用 `next-themes` 或浏览器存储。
+Renderer 构建使用 Tailwind Vite 插件，`components.json` 与 `components/ui/` 维护 shadcn 组件源码，`@` 别名指向 Renderer `src`。页面已迁移至语义 token 和基础组件；`styles.css` 保留根尺寸、字体和窄窗口基线，Preflight 提供原生控件重置。主题与 Toast 使用 `data-theme`，不另建浏览器持久化来源。
 
 ### 主题与视觉 token
 
@@ -105,25 +103,15 @@ Renderer 在现有 Electron + React + TypeScript 基础上采用以下组合：
 
 ### 基础组件范围
 
-v0.3 首先只引入以下最小组件集：Button、Input、Textarea、Select、Tabs、Dialog、AlertDialog、DropdownMenu、Popover、Tooltip、ScrollArea、Progress、Badge 和 Toast。
+当前基础组件集包括：Button、Input、Textarea、Select、Tabs、Dialog、AlertDialog、DropdownMenu、Popover、Tooltip、ScrollArea、Progress、Badge 和 Toast。
 
 组件应保留业务无关性：它们只接收显示、焦点、键盘和回调状态；项目路径、数据库、模型密钥、任务逻辑和 IPC 调用仍由现有业务组件及 Typed IPC 边界负责。
 
-### 迁移策略
-
-1. 先建立主题 token 和基础组件，再迁移窗口标题栏、导航、项目首页、阅读区、聊天、设置、授权控件和状态栏。
-2. 页面迁移保持现有 Application Service、Typed IPC、项目隔离和业务状态，不创建平行数据模型。
-3. 单个页面完成迁移后删除被替代的手写通用样式与重复组件；不得长期混用两套通用按钮、表单、弹窗或主题系统。
-4. 组件库模板不授权增加功能入口、导航、占位卡或模拟数据；所有新增可见 UI 仍需用户明确授权。
-5. UI 框架基线完成后，页面按本文件的结构顺序单独迁移和验收。每次迁移继续复用现有业务组件、Application Service 与 Typed IPC，只替换通用视觉和无障碍交互层，不复制项目、资料、聊天或主题状态。
-
-窗口骨架、项目首页、创作工作区外壳、作品/资料阅读、聊天及设置迁移，以及自动收尾验证均已完成：`App` 仍是唯一的 `DesktopShell`，标题栏、全局导航、功能区容器和状态栏已经使用语义 token 与 Tailwind utilities。未打开项目时的项目首页复用既有 Typed IPC，并使用 Button 与 Input 呈现已确认的 API Key 配置、新建项目和打开项目操作。创作工作区使用三栏 Grid 承载作品/资料左栏、共享文档区与共享聊天区，切换作品/资料时只替换左栏。作品目录、资料列表、资料操作、标签栏与 Markdown/TXT 纯文本阅读区已经迁移；文件读取、目录监听、资料操作、标签页和阅读滚动仍使用既有业务状态。聊天模块已迁移 Conversation 列表、消息流、Reasoning 展开、输入、发送与 Tool 授权菜单，继续复用原有 Conversation、流式消息与审批状态。设置页已迁移其分类导航、DeepSeek API 表单及主题选择，继续复用已有安全存储与主题状态；不得因为这些视觉迁移而改变既有业务结构。被替代的页面级手写样式和旧资源引用已经清理；`styles.css` 仅保留根节点尺寸、字体继承和窄窗口导航宽度基线；Tailwind Preflight 负责重置原生控件，并以语义 token 提供统一边框颜色。全量格式、静态检查、测试和生产构建已通过；安装版中的人工主题、视觉与交互检查仍在 v0.3 发布门执行。
-
 ### 编辑器与版本控制边界
 
-TipTap 不属于通用 UI 组件层。v0.4 中 TipTap/ProseMirror 负责编辑器文档状态、选区、命令和扩展；shadcn/ui 与 Radix UI 只负责其周边工具栏、菜单、浮层、标签页、确认框和状态反馈。
+TipTap 不属于通用 UI 组件层。后续编辑器设计中 TipTap/ProseMirror 负责编辑器文档状态、选区、命令和扩展；shadcn/ui 与 Radix UI 只负责其周边工具栏、菜单、浮层、标签页、确认框和状态反馈。
 
-Git 版本服务也不依赖 UI 框架，但版本列表、恢复确认、Diff 浏览与错误反馈必须复用 v0.3 的基础组件和主题 token。
+Git 版本服务也不依赖 UI 框架，但版本列表、恢复确认、Diff 浏览与错误反馈必须复用当前基础组件和主题 token。
 
 ## 5. 功能区
 
@@ -165,19 +153,19 @@ Git 版本服务也不依赖 UI 框架，但版本列表、恢复确认、Diff �
 
 标签页属于作品和资料共用的统一标签集合。切换到其他功能时，已经打开的作品标签页保持不变。
 
-“展示/编辑区域”是该区域的长期结构定位。按照当前版本边界，v0.2 只实现 Markdown/TXT 阅读以及已有安全文档操作的 UI 化，不在此阶段引入 TipTap、CDM 正文编辑或新的 Draft 写入能力。
+当前共享文档区提供 Markdown/TXT 阅读。TipTap、CDM 正文编辑与 Draft 仍是后续设计。
 
 ### 6.3 共享 AI 聊天窗口
 
 右侧展示 AI 聊天窗口。聊天窗口与资料界面共用，不因作品和资料功能切换而创建新的聊天实例。
 
-聊天所使用的项目、Conversation 和文档上下文必须由实际业务状态决定，不能仅依据界面当前显示内容推断或复制一套平行状态。
+聊天所使用的项目、Session 和文档上下文必须由实际业务状态决定，不能仅依据界面当前显示内容推断或复制一套平行状态。
 
-当前 Conversation 采用列表与当前对话两级视图。项目打开后，列表按最近活动顺序展示当前项目全部 Conversation；点击一项进入可继续交流的当前对话视图，顶部显示返回箭头和数据库 `conversations.title`。当前对话视图只加载最近 20 条 `user` 与 `assistant` 可见消息，User 气泡居右，Assistant 气泡居左。
+Session 采用列表与当前对话两级视图。列表展示当前项目已保存的原生 Session，标题来自 pi `session_info`。当前对话加载该分支的完整历史，包括压缩前的消息、工具结果与压缩边界；跨分支投影按 [Session 运行](./CHAT_RUNTIME_DESIGN.md) 执行。
 
-Conversation 列表与当前对话视图都保留聊天输入区：列表提交首条消息时创建并进入新 Conversation，当前对话视图用于继续所选 Conversation。每个已打开 Conversation 和列表新建输入分别维护临时草稿；切换时不清空，切回后恢复。草稿只保存在当前 Renderer 生命周期内，发送成功后清空，发送失败则恢复。
+列表与当前 Session 都保留输入区。首条提交创建新 Session；每个 Session 与列表输入各自保持 Renderer 内存草稿，切换不清空，未接受提交或失败按客户端状态保留输入。运行视图按项目、Session、请求标识隔离，切换对话不取消后台任务；停止只针对当前选择的 Session。
 
-Assistant 的 `reasoning_content` 去除首尾空白后非空时，在正文气泡上方显示“思考 ▸”控制项，小三角位于文字右侧。Reasoning 默认折叠，用户展开前不渲染正文；展开后显示“思考 ▾”，正文使用灰色文字且不包含在聊天气泡中。“思考”控制项使用亮灰色，字号为聊天内容字号的三分之二。每条 Assistant 消息独立维护折叠状态，离开当前对话视图后恢复默认折叠。
+Assistant 的 `reasoning` 去除首尾空白后非空时，在正文气泡上方显示“思考 ▸”控制项，小三角位于文字右侧。Reasoning 默认折叠，用户展开前不渲染正文；展开后显示“思考 ▾”，正文使用灰色文字且不包含在聊天气泡中。“思考”控制项使用亮灰色，字号为聊天内容字号的三分之二。每条 Assistant 消息独立维护折叠状态，离开当前对话视图后恢复默认折叠。
 
 模型生成期间的 Reasoning 增量例外：收到第一段 Reasoning 时自动展开并实时显示；Reasoning 结束或第一段 Content 到达时自动折叠，随后在 Assistant 气泡中流式展示 Content。持久化完成后的消息仍遵循默认折叠规则。
 
@@ -229,7 +217,7 @@ Assistant 的 `reasoning_content` 去除首尾空白后非空时，在正文气�
 
 ### 7.3 资料阅读边界
 
-v0.2 的资料阅读支持 Markdown 和纯文本。资料阅读与作品阅读共用渲染基础设施，但必须保留不同的文档类型和业务身份，不能因为共用视图而混淆作品与资料的操作权限。
+当前资料阅读支持 Markdown 和纯文本。资料阅读与作品阅读共用渲染基础设施，但必须保留不同的文档类型和业务身份，不能因为共用视图而混淆作品与资料的操作权限。
 
 ## 8. 功能区－设置界面
 
@@ -275,12 +263,12 @@ v0.2 的资料阅读支持 Markdown 和纯文本。资料阅读与作品阅读�
 
 ### 9.3 AI 聊天共享状态
 
-- 当前 Conversation 和 Session。
+- 当前 Session。
 - 当前消息流和未发送输入。
 - 当前明确选择的作品、资料或其他上下文。
 - 正在执行的流式响应、Tool Call、审批或后台任务状态。
 
-聊天状态由作品界面和资料界面共同消费。界面切换不能导致 Conversation Runtime、审批或后台任务跨项目串联。
+聊天状态由作品界面和资料界面共同消费。界面切换不能导致 Session 运行对象、审批或后台任务跨项目串联。
 
 ### 9.4 功能局部状态
 
@@ -288,7 +276,7 @@ v0.2 的资料阅读支持 Markdown 和纯文本。资料阅读与作品阅读�
 - 资料界面持有资料列表的选择、筛选等状态。
 - 设置界面持有当前设置大项和表单临时状态。
 
-局部状态不得复制作品正文、资料原文、Conversation 或项目数据库状态。
+局部状态不得复制作品正文、资料原文、Session 或项目数据库状态。
 
 ## 10. 建议的组件职责
 
@@ -311,7 +299,7 @@ DesktopShell
 └─ StatusBar
 ```
 
-v0.3 的组件目录可在上述结构之外增加 `components/ui/`，用于放置 shadcn/ui 生成并由本仓库维护的基础组件。业务组件不得反向放入该目录。
+组件目录可在上述结构之外增加 `components/ui/`，用于放置 shadcn/ui 生成并由本仓库维护的基础组件。业务组件不得反向放入该目录。
 
 其中 `CreativeWorkspace` 表示作品和资料共用的工作区外壳。作品与资料的差异只存在于左侧导航块；`DocumentWorkspace` 和 `ChatPanel` 不消费当前选择的是作品还是资料，始终保持同一实例和同一状态来源。
 
@@ -327,15 +315,15 @@ v0.3 的组件目录可在上述结构之外增加 `components/ui/`，用于放�
 
 - 使用 Electron、React、TypeScript；Renderer 启用 sandbox、context isolation 和严格 CSP，关闭 Node integration。
 - Renderer 不直接访问文件系统、SQLite、模型密钥或原始 ipcRenderer；Preload 仅暴露显式 Schema 校验的白名单 Typed IPC。
-- 同一实例只有一个活动项目；切换和关闭必须正确处理任务与审批，不能跨项目共享运行资源。当前代码先准备候选再替换，目标切换流程见[迁移详细方案](./PI_AGENT_MIGRATION_DESIGN.md#7-项目生命周期事件与-desktop)，不能把目标顺序写成当前实现。
-- 已完成 v0.2 仅提供 Markdown/TXT 阅读，不接入 TipTap/ProseMirror、正文编辑、Draft、Git、Diff 或静默 CDM 转换。UI 框架、长任务、上下文、工具状态、索引与检索原归入 v0.3，当前暂停状态与后续编辑器范围以开发计划为准。
+- 同一实例只有一个活动项目；候选项目准备成功后再替换，失败保留当前项目。任务与审批按项目隔离，生命周期见 [技术架构](./ARCHITECTURE_OVERVIEW.md)。
+- 当前仅提供 Markdown/TXT 阅读，不进行静默 CDM 转换。编辑器、Draft、Git、Diff 与其他未完成范围见 [待办](../DEVELOPMENT_PLAN.md)。
 
 ### 共享工作区约束
 
 - 不为作品和资料分别创建两套文档标签页状态。
 - 不为作品和资料分别创建两套 AI 聊天状态。
 - 作品/资料导航状态只允许控制左侧导航块，不得驱动中间文档区或右侧聊天区切换内容。
-- 切换导航功能不等于关闭文档、项目或 Conversation。
+- 切换导航功能不等于关闭文档、项目或 Session。
 - 打开资料不能覆盖当前作品标签页。
 - 进入设置不能清空文档工作区或聊天状态。
 - 设置界面不嵌套在作品或资料三栏布局内。
@@ -351,8 +339,8 @@ v0.3 的组件目录可在上述结构之外增加 `components/ui/`，用于放�
 - 查询能力最终位于顶级导航、资料界面还是其他入口。
 - AI 聊天窗口是否允许折叠或调整宽度。
 - 设置分类的具体列表和排列顺序。
-- v0.4 编辑器进入共享文档工作区后的具体交互。
+- 后续编辑器进入共享文档工作区后的具体交互。
 
-## M5 对话接入
+## 对话接入
 
-保留既有布局，列表与历史改用原生 Session。每个 Session 分别保存草稿和运行状态，可在 A 运行时切换到 B；列表显示运行/待授权，标题区提供改名、压缩与停止。历史显示工具证据、压缩边界和取消后的部分输出；授权区显示完整目标消息与三种决定。切到设置保留工作区，项目切换才重建对应状态。正文仍为读取视图，文件工具结束后重新读取，不新增编辑器。详见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。
+保留既有布局，列表与历史改用原生 Session。每个 Session 分别保存草稿和运行状态，可在 A 运行时切换到 B；列表显示运行/待授权，标题区提供改名、压缩与停止。历史显示工具证据、压缩边界和取消后的部分输出；授权区显示完整目标消息与三种决定。切到设置保留工作区，项目切换才重建对应状态。正文仍为读取视图，文件工具结束后重新读取，不新增编辑器。详见 [Desktop 与 pi 对话接入](./CHAT_RUNTIME_DESIGN.md)。

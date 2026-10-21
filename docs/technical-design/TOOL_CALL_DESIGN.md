@@ -1,6 +1,6 @@
 # CleoDoc 工具接入与授权
 
-> M3 已提交 `eebbae4`；M4 服务层已接入工具，实际注册流程见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。Desktop 三选一交互在 M5，真实供应商闭环尚待验收。目标原则见 [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md#6-工具与授权)。
+工具注册与 Desktop 交互流程见 [对话运行设计](./CHAT_RUNTIME_DESIGN.md)。
 
 ## 1. 工具清单
 
@@ -23,22 +23,54 @@ read/write/edit 保留 pi 原生名称、原有业务字段和 prepareArguments 
 
 正文路径以 manuscript 为业务目录：既可给 chapter.md，也可给 manuscript/chapter.md，批准显示统一后的项目相对路径。TXT 只读；资料由 MaterialService 的查询用例访问。内部 .cleo 状态和资料事实文件不作为普通正文修改对象。
 
-默认不启用 bash、powershell、ls/find/grep、任意 MCP 或第三方工具自动发现。正文发现由 list_documents 提供；M6 显式接入 pi-web-access，仅开放 web_search、fetch_content、get_search_content，均为低风险读取，使用现有 guardTool 执行边界。具体输入、服务与缓存隔离见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
+默认不启用 bash、powershell、ls/find/grep、任意 MCP 或第三方工具自动发现。正文发现由 list_documents 提供；显式接入 pi-web-access，仅开放 web_search、fetch_content、get_search_content，均为低风险读取，使用现有 guardTool 执行边界。具体输入、服务与缓存隔离见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
 
 ## 2. 代码与职责
 
 | 位置                                                                               | 职责                                                                |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| [agent-tools/src/index.ts](../packages/agent-tools/src/index.ts)                   | 集中创建当前项目的原生工具列表                                      |
-| [file-tools.ts](../packages/agent-tools/src/file-tools.ts)                         | pi 文件工具 Operations 适配、文件授权对象、原生结果与已保存版本     |
-| [material-tools.ts](../packages/agent-tools/src/material-tools.ts)                 | 资料工具参数与入口；复用 MaterialService，不复制查询业务            |
-| [guard-tool.ts](../packages/agent-tools/src/guard-tool.ts)                         | 最终参数校验与快照、授权接入、项目任务/取消、稳定错误投影           |
-| [tool-authorization.ts](../packages/agent-tools/src/tool-authorization.ts)         | 单次 ToolAuthorizationExtension、模板消息、应用内批准缓存与等待取消 |
-| [contracts/tool-authorization.ts](../packages/contracts/src/tool-authorization.ts) | 界面无关的授权请求、决定与回调类型                                  |
-| [DocumentService](../packages/project/src/document-service.ts)                     | 正文目录边界、版本检查、应用内按文件写入排队与业务保存结果                |
-| [filesystem](../packages/filesystem/src/index.ts)                                  | 共享符号链接/越界检查、安全原子保存及提交前校验回调                 |
+| [agent-tools/src/index.ts](../../packages/agent-tools/src/index.ts)                   | 集中创建当前项目的原生工具列表                                      |
+| [file-tools.ts](../../packages/agent-tools/src/file-tools.ts)                         | pi 文件工具 Operations 适配、文件授权对象、原生结果与已保存版本     |
+| [material-tools.ts](../../packages/agent-tools/src/material-tools.ts)                 | 资料工具参数与入口；复用 MaterialService，不复制查询业务            |
+| [guard-tool.ts](../../packages/agent-tools/src/guard-tool.ts)                         | 最终参数校验与快照、授权接入、项目任务/取消、稳定错误投影           |
+| [tool-authorization.ts](../../packages/agent-tools/src/tool-authorization.ts)         | 单次 ToolAuthorizationExtension、模板消息、应用内批准缓存与等待取消 |
+| [contracts/tool-authorization.ts](../../packages/contracts/src/tool-authorization.ts) | 界面无关的授权请求、决定与回调类型                                  |
+| [DocumentService](../../packages/project/src/document-service.ts)                     | 正文目录边界、版本检查、应用内按文件写入排队与业务保存结果                |
+| [filesystem](../../packages/filesystem/src/index.ts)                                  | 共享符号链接/越界检查、安全原子保存及提交前校验回调                 |
 
 ProjectRuntime 只拥有项目与任务生命周期。工具通过 runtime.startTask 使用 DocumentService/MaterialService，不在 Runtime 中添加文件或 RAG 业务副本。SDK 使用原生 ToolDefinition.execute 调度；嵌套调用继续走 ctx.executeTool。
+
+```mermaid
+classDiagram
+    class CleoDocTool {
+        requiresAuthorization
+        createAuthorization(args)
+    }
+    class ToolDefinition {
+        <<pi>>
+        name
+        parameters
+        execute()
+    }
+    class ToolAuthorizationExtension {
+        <<interface>>
+        args
+        authorizationMessageTemplate
+        getAuthKey() string
+    }
+    class FileAuthorization {
+        constructor(args)
+        getAuthKey() string
+    }
+    class ApplicationApprovals {
+        -Set~string~ allowed
+        authorize(call, extension, signal)
+    }
+    CleoDocTool ..> ToolDefinition : guardTool 返回受控定义
+    CleoDocTool ..> ToolAuthorizationExtension : 按调用参数创建
+    FileAuthorization ..|> ToolAuthorizationExtension
+    ApplicationApprovals ..> ToolAuthorizationExtension : 渲染消息及核验授权键
+```
 
 ## 3. 一次调用如何执行
 
@@ -53,15 +85,32 @@ ProjectRuntime 只拥有项目与任务生命周期。工具通过 runtime.start
 
 文件授权键由 FileAuthorization.getAuthKey() 返回规范相对路径。write 与 edit 的工具名不同，因此授权互不通用。未来多动作工具自行把动作等真实范围纳入键；公共逻辑不从消息模板推断键。
 
+```mermaid
+flowchart TD
+    A["收到 Tool Call，校验业务参数"] --> B{"工具需要授权？"}
+    B -->|"否"| E["进入工具执行"]
+    B -->|"是"| C["创建本次授权对象<br/>构造函数保存 args"]
+    C --> D["校验授权键并生成模板消息"]
+    D --> F{"已有总是允许？"}
+    F -->|"是"| E
+    F -->|"否"| G["展示已生成的授权请求"]
+    G --> H{"用户选择"}
+    H -->|"本次允许"| E
+    H -->|"本次拒绝"| I["阻止调用"]
+    H -->|"总是允许"| J["缓存项目 ID、工具名与 authKey"]
+    J --> E
+    E --> K["通过项目公共资源边界<br/>检查工作路径并执行实际操作"]
+```
+
 ## 4. 三种决定与生命周期
 
 - 本次允许：只放行这个调用，不写缓存。
 - 本次拒绝：阻止这个调用，不保留长期拒绝。
 - 总是允许：只在同一 ApplicationApprovals 实例内复用；键是项目 ID＋工具名＋getAuthKey()。跨 Session 有效，同一项目重开可复用；换项目、换工具或换目标不能命中。
 
-ApplicationApprovals 由应用组合根创建一次并注入各项目工具；每个项目另有独立 Runtime。程序重新启动时创建新实例，不从文件、数据库或 Session 恢复缓存。M4/M5 接入正式宿主和 UI 时应继续保持这个实例生命周期。
+ApplicationApprovals 由应用组合根创建一次并注入各项目工具；每个项目另有独立 Runtime。程序重新启动时创建新实例，不从文件、数据库或 Session 恢复缓存。Desktop 组合根保持此实例生命周期。
 
-授权端每个询问都生成独立 requestId，并携带 projectId、sessionId、toolCallId、toolName 和 message。M5 IPC 将它明确命名为 approvalId，与外层生成命令的 requestId 区分。等待响应项目关闭与原生取消；不依赖 UI 一定回应。取消后迟到的批准不会执行操作或进入缓存，也不会批准新请求。
+授权端每个询问都生成独立 requestId，并携带 projectId、sessionId、toolCallId、toolName 和 message。Desktop IPC 将它明确命名为 approvalId，与外层生成命令的 requestId 区分。等待响应项目关闭与原生取消；不依赖 UI 一定回应。取消后迟到的批准不会执行操作或进入缓存，也不会批准新请求。
 
 ## 5. 文件保存与取消
 
@@ -69,7 +118,7 @@ DocumentService.save 的 options 可指定 overwrite、expectedContentHash 与 s
 
 版本不符返回 DOCUMENT_CONFLICT 并保留当前正文。提交前取消不替换目标；原子写入已经完成时，即使 pi 在之后观察到取消，也返回已保存文件和版本，不反报为“未保存”。提交完成后无法读取文件状态时返回 DOCUMENT_SAVE_UNCONFIRMED，要求重新读取确认。
 
-这些是应用内按文件串行与乐观版本检查；项目写锁不等于锁住外部编辑器。本阶段不建设跨程序文件锁、Draft 或版本历史。
+这些是应用内按文件串行与乐观版本检查；项目写锁不等于锁住外部编辑器。当前不提供跨程序文件锁、Draft 或版本历史。
 
 ## 6. 验收入口
 
@@ -79,4 +128,4 @@ DocumentService.save 的 options 可指定 overwrite、expectedContentHash 与 s
 - file-tools.test.ts：读取版本、原生替换与 Diff、过期覆盖拒绝、提交前并发修改、遍历/绝对路径/符号链接、审批期间重定向、提交后取消、TXT 只读、UTF-8 校验与错误脱敏。
 - material-tools.test.ts：实际资料导入/索引后的低风险零审批链路、RAG 与相邻片段、来源约束、参数范围及显式工具白名单。
 
-没有为函数拆分或类型调整单独添加单元测试。M5 已接入实际界面三选一与取消，见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。真实供应商/GGUF 仍待验收；M6 的 Web 专项入口为 npm test -- packages/agent-tools/src/web-access.test.ts、validate:web:live 与 validate:desktop:interaction。
+Web 专项测试见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)，真实模型与安装版检查见 [发行验收](../RELEASE_VALIDATION.md)。

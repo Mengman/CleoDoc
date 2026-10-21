@@ -1,16 +1,8 @@
-# pi 迁移发行与验收（M7）
+# Desktop 发行与验收
 
-M7 负责迁移收尾、Windows 安装包与运行包验证。M0～M6 的真实模型验收和安装版人工验收仍是最终发布门，不能由固定模型响应替代。
+Electron 与原生依赖在目标操作系统上打包。发行包必须包含默认配置、`system.md`、两个 GGUF 模型及解包后的原生依赖。CI 构建各平台制品，Windows 运行包另执行功能验证；构建成功不代表安装版和真实远程模型已人工验收。
 
-## 1. 交付与范围
-
-- 旧 CLI、model-providers、自研 Agent Loop/Tool Runtime/压缩、Conversation/SQL 会话实现已在前置阶段删除。本次复查生产源码、包依赖和发行入口，没有恢复旧执行链。原生 Session 的消息检查继续保留；旧 SDK 阶段探测由生产链路测试替代。
-- `electron-builder.yml` 复用 `npm ci` 已安装的 Electron 运行时；CI 在各目标系统原生打包，避免重复下载相同 Electron。发行资源包含默认系统指令、软件默认配置、两个 GGUF 与原生运行依赖。
-- 增加 `validate:desktop:packaged`，启动真正的 Windows 可执行文件和 ASAR 入口，不使用测试版 Main 或测试业务服务。
-- 运行包验证发现上游 Web 插件失败提示包含软件目录及未开放的服务配置建议。现在转换为 CleoDoc 错误，保留超时和超大响应分类，不把原始错误文本或 details 交给模型和 UI。
-- CI 补充 Desktop 构建；Windows 打包任务执行运行包检查并保存报告、截图与诊断日志，分发制品只包含安装包、更新元数据及 blockmap。
-
-## 2. 可重复执行
+## 1. 可重复执行
 
 ```powershell
 npm run format:check
@@ -30,7 +22,7 @@ node scripts/validate-desktop-packaged.mjs "<安装目录>/CleoDoc.exe"
 
 验证结果保存在 `.npm-cache/desktop-packaged/packaged-*/`，其中 `report.json` 记录运行文件 SHA-256、验证项及哪些外部能力使用固定样例；`imports.json` 记录真实导入状态，截图保留审批和桌面状态，失败另有 `error.log`。验证数据保留供检查，不写入真实作品目录。
 
-## 3. 运行包检查边界
+## 2. 运行包检查边界
 
 | 能力 | 验证方法 |
 | --- | --- |
@@ -45,16 +37,7 @@ node scripts/validate-desktop-packaged.mjs "<安装目录>/CleoDoc.exe"
 
 检查器通过仅监听回环地址的临时调试连接操作隔离进程，隐藏窗口并替代文件选择与公开网络传输。测试启动器的调试暂停参数不会传给真实 Worker；Worker 入口、GGUF、计算与持久化均不替换。产品代码没有新增测试模式或后门。固定样例 Key 通过实际系统安全存储保存，验证不读取用户现有密钥或项目。
 
-## 4. 本次本机记录（2026-10-21）
-
-- Windows x64 NSIS 安装包构建通过，大小 463575793 字节；未配置发行签名，签名状态为 `NotSigned`，不是正式签名发布版。
-- 51 个文件、266 项测试，以及 format、lint、typecheck、Core/Desktop 构建通过。
-- 最终运行包的 12 项检查通过，包括真实 GGUF/Worker、RAG、审批写入、三工具、错误信息安全、原生压缩、带已打开项目退出、自动恢复同一项目及历史/凭据。推理和 Web 传输使用固定样例。
-- 重命名前的运行报告位于 `.npm-cache/desktop-m7/packaged-1tEvv3/report.json`，同目录保留真实导入记录和截图。
-- ASAR 审计确认 Main 与本次构建一致，没有旧 CleoDoc CLI/model-providers 条目，也没有发行验证脚本；两处旧 dist 生成物已清理。审计记录为 `.npm-cache/desktop-m7/artifact-audit.json`。
-- 安装包 SHA-256：`60cbff382b8ae02d78e170bc093dc0a44924380eb472102730c80e56afad0fce`。
-
-## 5. 人工发布门
+## 3. 待完成人工发布门
 
 以下步骤尚不能标记为通过：
 

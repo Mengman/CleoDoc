@@ -1,12 +1,12 @@
 # CleoDoc 资料解析与切片设计
 
-> v0.1 基线：TXT/Markdown、原文件名保存、唯一 title、语言检测和 GGUF Tokenizer 驱动切片
+> 当前基线：TXT/Markdown、原文件名保存、唯一 title、语言检测和 GGUF Tokenizer 驱动切片
 
 本文定义导入资料从原始文件到纯文本 Chunk 的处理规则。CDM 的正式文档协议见 [CDM 设计](./CDM_DOCUMENT_FORMAT_DESIGN.md)，Chunk 的数据库结构见[数据库设计](./DATABASE_DESIGN.md)，FTS、Embedding、混合检索和引用使用见[本地 RAG 设计](./LOCAL_RAG_INGESTION_DESIGN.md)。
 
 ## 1. 当前范围
 
-v0.1 只解析：
+当前只解析：
 
 - UTF-8、GB2312、GBK 或 GB18030 编码的 TXT 纯文本。
 - 上述编码的 Markdown 文档。
@@ -100,7 +100,7 @@ Chunk 是 SQLite 中的纯文本检索投影，不是 CDM 文档，也不是新�
 
 - 默认 title 是 trim 后的原始文件名去掉扩展名后的部分。
 - title 进入校验前去除首尾空白，长度保持 1～200 字符。
-- v0.1 不增加模糊匹配、自动编号、自动改名或冲突合并。
+- 当前不增加模糊匹配、自动编号、自动改名或冲突合并。
 - 用户可以在导入后修改 title；新 title 与现有资料冲突时拒绝修改。
 - 修改 title 只更新 Source 元数据和 SQLite 投影，不移动或重命名 `materials/` 中的文件，也不触发重新解析、切片或 Embedding。
 
@@ -110,7 +110,7 @@ Chunk 是 SQLite 中的纯文本检索投影，不是 CDM 文档，也不是新�
 2. `materials/` 中是否已经存在同名目标文件。
 3. 任一检查失败都拒绝本次导入，并给出明确冲突名称；不得覆盖现有文件。
 
-v0.3 若支持从文件夹导入，采用部分成功，不引入批次事务：
+后续若支持从文件夹导入，采用部分成功，不引入批次事务：
 
 1. 逐个检查文件格式、title 和目标文件名。
 2. 无冲突文件正常导入。
@@ -126,7 +126,7 @@ v0.3 若支持从文件夹导入，采用部分成功，不引入批次事务：
 - Source 元数据和 SQLite 都要求 title 在项目内唯一。
 - `MaterialService` 在文件写入前检查 title 与目标文件名冲突；`rename` 使用相同 title 规则，只修改 Source 元数据和数据库投影。
 - 三个 RAG Tool v2 以 title 选择资料，Application Service 在内部解析为 Source ID；LLM 可见 JSON 不包含 Source UUID。
-- v0.3 文件夹导入复用单文件导入服务，只负责逐项调用并汇总成功与失败，不建立另一套摄取逻辑。
+- 后续文件夹导入复用单文件导入服务，只负责逐项调用并汇总成功与失败，不建立另一套摄取逻辑。
 
 验收标准：
 
@@ -468,7 +468,7 @@ end_offset
 - 位置只有在磁盘文件 Hash 与 `sources.content_hash` 一致，且 Source 索引状态为可用时有效。
 - 行号和列号在展示时根据原文临时计算，不作为持久化定位身份。
 
-`start_offset` 和 `end_offset` 是 v0.1 针对 TXT、Markdown 的明确方案，不是所有资料格式的通用 Locator。未来 PDF、DOCX、网页、音频等进入范围后，再按格式增加页码、坐标、节点路径或时间范围；当前不预先加入空置的通用 Locator JSON。
+`start_offset` 和 `end_offset` 是 当前针对 TXT、Markdown 的明确方案，不是所有资料格式的通用 Locator。未来 PDF、DOCX、网页、音频等进入范围后，再按格式增加页码、坐标、节点路径或时间范围；当前不预先加入空置的通用 Locator JSON。
 
 ## 11. 写入与失败顺序
 
