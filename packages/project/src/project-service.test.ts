@@ -65,7 +65,7 @@ describe("ProjectService and DocumentService", () => {
     const overwritten = await documents.save(
       "manuscript/chapter-001.md",
       "# 第一章\n\n天亮了。\n",
-      true,
+      { overwrite: true },
     );
     expect(overwritten.created).toBe(false);
     expect((await documents.read(overwritten.relativePath)).content).toContain("天亮了");

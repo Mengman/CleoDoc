@@ -4,10 +4,14 @@ import path from "node:path";
 
 import { AppError } from "../../contracts/src/index.js";
 
-export async function writeFileAtomic(targetPath: string, content: string): Promise<void> {
+export async function writeFileAtomic(
+  targetPath: string,
+  content: string,
+  beforeCommit?: () => Promise<void>,
+): Promise<void> {
   // Commit UTF-8 content through a synced sibling file without truncating the current target.
   // 1. Create an exclusive temporary file beside the target and sync its contents.
-  // 2. Replace the target atomically and sync the parent when supported.
+  // 2. Check the commit precondition, replace the target atomically, and sync the parent when supported.
   // 3. Close and remove partial temporary resources if any write step fails.
   const directory = path.dirname(targetPath);
   await mkdir(directory, { recursive: true });
@@ -20,11 +24,13 @@ export async function writeFileAtomic(targetPath: string, content: string): Prom
     await handle.sync();
     await handle.close();
     handle = undefined;
+    await beforeCommit?.();
     await rename(temporaryPath, targetPath);
     await syncDirectory(directory);
   } catch (error) {
     await handle?.close().catch(() => undefined);
     await rm(temporaryPath, { force: true }).catch(() => undefined);
+    if (error instanceof AppError) throw error;
     throw new AppError("IO_ERROR", "无法安全写入文件。", { cause: error });
   }
 }

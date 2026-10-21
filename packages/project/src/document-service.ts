@@ -15,7 +15,14 @@ const MARKDOWN_DOCUMENT_EXTENSIONS = new Set([".md"]);
 const READABLE_DOCUMENT_EXTENSIONS = new Set([".md", ".txt"]);
 const MANUSCRIPT_WATCH_DEBOUNCE_MS = 180;
 
+export interface SaveDocumentOptions {
+  readonly overwrite?: boolean;
+  readonly expectedContentHash?: string | null;
+  readonly signal?: AbortSignal;
+}
+
 export class DocumentService {
+  private writeTail: Promise<void> = Promise.resolve();
   constructor(private readonly projectRoot: string) {}
 
   async list(): Promise<DocumentSummary[]> {
@@ -61,7 +68,32 @@ export class DocumentService {
     return this.readDocument(relativePath, READABLE_DOCUMENT_EXTENSIONS);
   }
 
-  async save(relativePath: string, content: string, overwrite = false): Promise<SavedDocument> {
+  save(
+    relativePath: string,
+    content: string,
+    options: SaveDocumentOptions = {},
+  ): Promise<SavedDocument> {
+    return this.enqueueWrite(() => this.saveDocument(relativePath, content, options));
+  }
+
+  async resolvePath(relativePath: string, mode: "read" | "write") {
+    const normalized = normalizeDocumentPath(
+      relativePath,
+      mode === "read" ? READABLE_DOCUMENT_EXTENSIONS : MARKDOWN_DOCUMENT_EXTENSIONS,
+    );
+    return await resolveInsideProject(this.projectRoot, normalized);
+  }
+
+  private async saveDocument(
+    relativePath: string,
+    content: string,
+    options: SaveDocumentOptions,
+  ): Promise<SavedDocument> {
+    // Commit an authorized document only while its expected version still matches.
+    // 1. Resolve the writable manuscript path and verify creation or overwrite preconditions.
+    // 2. Observe cancellation before the atomic commit, without undoing a completed write.
+    // 3. Return the saved revision or report an unconfirmed post-commit result.
+    options.signal?.throwIfAborted();
     const normalized = normalizeDocumentPath(relativePath, MARKDOWN_DOCUMENT_EXTENSIONS);
     const resolved = await resolveInsideProject(this.projectRoot, normalized);
     const existing = await lstat(resolved.absolutePath).catch((error: NodeJS.ErrnoException) => {
@@ -73,25 +105,72 @@ export class DocumentService {
     if (existing?.isDirectory() === true) {
       throw new AppError("VALIDATION_ERROR", "文档路径指向了目录。");
     }
-    if (existing !== null && !overwrite) {
+    if (existing !== null && options.overwrite !== true) {
       throw new AppError("DOCUMENT_ALREADY_EXISTS", "文档已存在，需要明确确认后才能覆盖。", {
         details: { relativePath: resolved.relativePath },
       });
     }
 
-    await writeFileAtomic(resolved.absolutePath, content);
-    const metadata = await stat(resolved.absolutePath);
+    const expected =
+      options.expectedContentHash !== undefined
+        ? options.expectedContentHash
+        : options.overwrite === true
+          ? undefined
+          : null;
+    await this.assertRevision(resolved.relativePath, expected);
+    options.signal?.throwIfAborted();
+    await writeFileAtomic(resolved.absolutePath, content, async () => {
+      await this.assertRevision(resolved.relativePath, expected);
+      if (options.signal?.aborted)
+        throw new AppError("GENERATION_CANCELLED", "文档保存已在提交前取消。");
+    });
+    const metadata = await stat(resolved.absolutePath).catch((error: unknown) => {
+      throw new AppError(
+        "DOCUMENT_SAVE_UNCONFIRMED",
+        "文档写入已完成，但无法读取保存状态，请重新读取确认。",
+        { cause: error },
+      );
+    });
     return {
       ...createSummary(resolved.relativePath, content, metadata.mtime.toISOString()),
       created: existing === null,
     };
   }
 
-  async delete(relativePath: string): Promise<DocumentSummary> {
-    const document = await this.read(relativePath);
-    const resolved = await resolveInsideProject(this.projectRoot, document.summary.relativePath);
-    await rm(resolved.absolutePath);
-    return document.summary;
+  private async assertRevision(
+    relativePath: string,
+    expected: string | null | undefined,
+  ): Promise<void> {
+    // Recheck the boundary and optional file revision immediately before committing a replacement.
+    const target = await this.resolvePath(relativePath, "write");
+    if (expected === undefined) return;
+    const bytes = await readFile(target.absolutePath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    const actual = bytes === null ? null : createHash("sha256").update(bytes).digest("hex");
+    if (actual !== expected)
+      throw new AppError("DOCUMENT_CONFLICT", "文档已变化，请重新读取后再保存。");
+  }
+
+  delete(relativePath: string): Promise<DocumentSummary> {
+    // Serialize removal with other document mutations.
+    return this.enqueueWrite(async () => {
+      const document = await this.read(relativePath);
+      const resolved = await resolveInsideProject(this.projectRoot, document.summary.relativePath);
+      await rm(resolved.absolutePath);
+      return document.summary;
+    });
+  }
+
+  private enqueueWrite<T>(operation: () => Promise<T>): Promise<T> {
+    // Serialize document mutations so version checks cannot race other application writes.
+    const pending = this.writeTail.then(operation);
+    this.writeTail = pending.then(
+      () => undefined,
+      () => undefined,
+    );
+    return pending;
   }
 
   private async listDocuments(
@@ -127,16 +206,21 @@ export class DocumentService {
     // 3. Return the content with a current immutable summary projection.
     const normalized = normalizeDocumentPath(relativePath, supportedExtensions);
     const resolved = await resolveInsideProject(this.projectRoot, normalized);
-    const content = await readFile(resolved.absolutePath, "utf8").catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") {
-          throw new AppError("DOCUMENT_NOT_FOUND", "找不到指定文档。", {
-            details: { document: relativePath },
-          });
-        }
-        throw error;
-      },
-    );
+    const bytes = await readFile(resolved.absolutePath).catch((error: NodeJS.ErrnoException) => {
+      // Read the current document while preserving stable business errors.
+      if (error.code === "ENOENT") {
+        throw new AppError("DOCUMENT_NOT_FOUND", "找不到指定文档。", {
+          details: { document: relativePath },
+        });
+      }
+      throw error;
+    });
+    let content: string;
+    try {
+      content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch (error) {
+      throw new AppError("VALIDATION_ERROR", "正文必须是有效的 UTF-8 文本。", { cause: error });
+    }
     const metadata = await stat(resolved.absolutePath);
     return {
       summary: createSummary(resolved.relativePath, content, metadata.mtime.toISOString()),
@@ -168,6 +252,7 @@ function normalizeDocumentPath(input: string, supportedExtensions: ReadonlySet<s
 }
 
 function createSummary(relativePath: string, content: string, updatedAt: string): DocumentSummary {
+  // Build the current document revision and portable metadata.
   return {
     relativePath,
     contentHash: contentHash(content),

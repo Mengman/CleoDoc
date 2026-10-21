@@ -25,6 +25,7 @@ export async function createValidationHost(options: {
   root: string;
   extensions?: ExtensionFactory[];
   tools?: ToolDefinition[];
+  builtinTools?: string[];
   manager?: SessionManager;
   cwd?: string;
   resources?: (settings: SettingsManager, agentDir: string) => Promise<ResourceLoader>;
@@ -95,7 +96,10 @@ export async function createValidationHost(options: {
     resourceLoader,
     sessionManager: manager,
     thinkingLevel: "off",
-    tools: ["read", ...(options.tools ?? []).map((tool) => tool.name)],
+    tools: [
+      ...(options.builtinTools ?? ["read"]),
+      ...(options.tools ?? []).map((tool) => tool.name),
+    ],
     customTools: options.tools ?? [],
   });
   try {

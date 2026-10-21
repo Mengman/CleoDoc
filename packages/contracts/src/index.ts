@@ -10,3 +10,4 @@ export * from "./project.js";
 export * from "./retrieval.js";
 export * from "./session.js";
 export * from "./vector-index.js";
+export * from "./tool-authorization.js";

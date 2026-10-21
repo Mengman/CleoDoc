@@ -1,10 +1,10 @@
 # CleoDoc 当前技术架构
 
-> 核对日期：2026-10-21，M2 工作区实现，待用户审核。当前是模块化单体，按六边形目标架构逐步改造；目标方案见 [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)。
+> 核对日期：2026-10-21，M2 已提交 `30b8e48`，M3 已完成。当前是模块化单体，按六边形目标架构逐步改造；目标方案见 [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)。
 
 ## 当前可用边界
 
-项目创建、打开、关闭、正文读取、资料导入与本地检索继续可用。数据库已重构为新基线；旧 SQL 对话、自研 Loop、压缩与 Tool Runtime 已删除。原生 pi Session 存储可以独立验证，Desktop 聊天暂时返回 FEATURE_UNAVAILABLE。M3 建设集中工具，M4 组装生产模型与 Chat 用例，M5 接回界面；当前不代表生产聊天已完成切换。
+项目创建、打开、关闭、正文读取、资料导入与本地检索继续可用。数据库已重构为新基线；旧 SQL 对话、自研 Loop、压缩与 Tool Runtime 已删除。原生 pi Session 存储可以独立验证，Desktop 聊天暂时返回 FEATURE_UNAVAILABLE。M3 已实现集中工具与授权，M4 组装生产模型与 Chat 用例，M5 接回界面；当前不代表生产聊天已完成切换。
 
 ## 模块与实际代码
 
@@ -14,6 +14,7 @@
 | project                  | [ProjectService](../packages/project/src/project-service.ts) 负责创建、打开、切换、关闭与显式数据库恢复；[ProjectRuntime](../packages/project/src/project-runtime.ts) 持有已打开项目、任务取消和资源生命周期。                                                                                                              |
 | project 内部用例         | [MaterialService](../packages/project/src/material-service.ts) 集中导入、删除、改名、查询与索引编排；[DocumentService](../packages/project/src/document-service.ts) 处理正文文件；[ProjectInstructions](../packages/project/src/project-instructions.ts) 管理单份当前项目指令。                                             |
 | agent                    | [SessionStore](../packages/agent/src/session-store.ts) 使用 pi SessionManager 管理原生身份、标题、归属、发现和恢复；[session-validation.ts](../packages/agent/src/session-validation.ts) 严格预检 JSONL；[session-resources.ts](../packages/agent/src/session-resources.ts) 提供受控指令快照和资源加载。没有新的自研 Loop。 |
+| agent-tools              | [集中工具入口](../packages/agent-tools/src/index.ts) 提供原生文件与 RAG 定义；授权在最终 execute 入口执行，使用应用内批准缓存；业务调用 project。                                                                                                                                                                           |
 | material                 | 资料规则、文件解码、Tokenizer/Embedding 索引能力；[createMaterialCapabilities](../packages/material/src/material-capabilities.ts) 装配数据库与 RAG 适配器，供 project 注入使用。                                                                                                                                            |
 | database                 | [ProjectDatabase](../packages/database/src/project-database.ts) 绑定项目 ID，管理短事务、一致性备份和完整性检查；独立 SQLite 连接持有项目写锁；Repositories 只访问资料派生投影。                                                                                                                                            |
 | document-ingestion / cdm | TXT、Markdown 解析与切片；CDM 是临时文档表达协议，尚未迁移作品事实格式。                                                                                                                                                                                                                                                    |
