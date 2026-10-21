@@ -74,5 +74,5 @@ Windows 打包后运行 `npm run validate:desktop:packaged`，可在独立配置
 - [开发原则](./AGENTS.md)
 - [产品需求](./docs/PRD.md)
 - [技术设计总览与索引](./docs/technical-design/ARCHITECTURE_OVERVIEW.md)
-- [待办与开发边界](./docs/DEVELOPMENT_PLAN.md)
+- [开发路线图与待办](./docs/DEVELOPMENT_PLAN.md)
 - [发行与验收](./docs/RELEASE_VALIDATION.md)
