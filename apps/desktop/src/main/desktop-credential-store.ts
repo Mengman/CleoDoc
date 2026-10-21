@@ -33,13 +33,14 @@ export class DesktopCredentialStore {
   }
 
   async saveApiKey(_providerId: string, apiKey: string): Promise<void> {
-    // Encrypt and atomically persist an API key outside project and YAML storage.
     const encrypted = await this.encryptApiKey(apiKey);
     await writeBufferAtomic(this.credentialPath, encrypted);
   }
 
-  async readApiKey(): Promise<string | undefined> {
-    // Decrypt a persisted API key and refresh ciphertext after OS key rotation.
+  async readApiKey(providerId = "openai-compatible"): Promise<string | undefined> {
+    // Decrypt the supported provider key and refresh ciphertext after OS key rotation.
+    if (providerId !== "openai-compatible")
+      throw new AppError("CONFIG_ERROR", "当前桌面凭据存储仅支持 OpenAI-compatible 供应商。");
     const encrypted = await readFile(this.credentialPath).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return undefined;
       throw new AppError("IO_ERROR", "无法读取已保存的 API Key。", { cause: error });

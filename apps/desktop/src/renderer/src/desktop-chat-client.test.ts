@@ -1,62 +1,74 @@
 import { describe, expect, it } from "vitest";
-
 import type { CleoDocDesktopApi, DesktopChatMessageEvent } from "../../shared/desktop-api.js";
-import { sendDesktopChatMessageResultSchema } from "../../shared/desktop-api.js";
 import { DesktopChatClient } from "./desktop-chat-client.js";
 
 describe("DesktopChatClient", () => {
-  it("does not mix streamed replies from different chat requests", async () => {
-    let listener: ((event: DesktopChatMessageEvent) => void) | undefined;
-    const sendChatMessage: CleoDocDesktopApi["sendChatMessage"] = async () =>
-      sendDesktopChatMessageResultSchema.parse({
+  // Verify transport isolation and listener lifetime through public chat behavior.
+  // 1. Run concurrent session requests on one shared event channel.
+  // 2. Reject unrelated project, session and request events.
+  // 3. Dispose subscriptions after success, failure and compaction.
+  it("routes parallel replies by project, session and request and removes completed listeners", async () => {
+    // Deliver events from both active requests while rejecting all stale identities.
+    // 1. Subscribe two independent requests before invoking their IPC commands.
+    // 2. Deliver matching and mismatched identity combinations on the same channel.
+    // 3. Verify each recipient and release listeners after generation and compaction.
+    const listeners = new Set<(event: DesktopChatMessageEvent) => void>();
+    const api: Pick<
+      CleoDocDesktopApi,
+      "sendChatMessage" | "compactSession" | "onChatMessageEvent"
+    > = {
+      sendChatMessage: async (input) => ({
         outcome: "success",
-        conversation: { id: conversationId, title: "测试对话" },
-        messages: [
-          {
-            id: "9e564f20-70ec-4a3d-b820-54299948635d",
-            role: "user",
-            content: "继续",
-            sequence: 2,
-            createdAt: "2026-08-13T12:00:00.000Z",
-          },
-          {
-            id: "ae564f20-70ec-4a3d-b820-54299948635d",
-            role: "assistant",
-            content: "回答",
-            sequence: 3,
-            createdAt: "2026-08-13T12:00:01.000Z",
-          },
-        ],
-      });
-    const api: Pick<CleoDocDesktopApi, "sendChatMessage" | "onChatMessageEvent"> = {
-      sendChatMessage,
-      onChatMessageEvent: (registered) => {
-        listener = registered;
-        return () => undefined;
+        sessionId: input.sessionId,
+        status: "completed",
+        text: "回答",
+      }),
+      compactSession: async () => ({ outcome: "success" }),
+      onChatMessageEvent: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
       },
     };
-    const events: DesktopChatMessageEvent[] = [];
     const client = new DesktopChatClient(api);
-
-    const request = client.continueConversation(conversationId, "继续", (event) =>
-      events.push(event),
+    const events: string[] = [];
+    const a = client.continueSession("project", "A", "长任务", (event) =>
+      events.push(`A:${event.type}`),
     );
-    listener?.({
-      type: "content-delta",
-      requestId: request.requestId,
-      conversationId,
-      text: "回答",
+    const b = client.continueSession("project", "B", "新任务", (event) =>
+      events.push(`B:${event.type}`),
+    );
+    for (const event of [
+      { projectId: "project", sessionId: "A", requestId: a.requestId },
+      { projectId: "project", sessionId: "B", requestId: b.requestId },
+      { projectId: "old-project", sessionId: "A", requestId: a.requestId },
+      { projectId: "project", sessionId: "B", requestId: a.requestId },
+      { projectId: "project", sessionId: "A", requestId: "old-request" },
+    ])
+      for (const listener of listeners) listener({ ...event, type: "text-delta", text: "回答" });
+    await Promise.all([a.result, b.result]);
+    expect(events).toEqual(["A:text-delta", "B:text-delta"]);
+    expect(listeners.size).toBe(0);
+    const compact = client.compactSession("project", "A", () => undefined);
+    await compact.result;
+    expect(listeners.size).toBe(0);
+  });
+  it("releases the listener when invoking IPC throws", async () => {
+    // A synchronous bridge failure must not leave a stale event subscription alive.
+    let disposed = false;
+    const client = new DesktopChatClient({
+      sendChatMessage: () => {
+        throw new Error("bridge unavailable");
+      },
+      compactSession: async () => ({ outcome: "success" }),
+      onChatMessageEvent: () => () => {
+        disposed = true;
+      },
     });
-    listener?.({
-      type: "content-delta",
-      requestId: "8e564f20-70ec-4a3d-b820-54299948635d",
-      conversationId,
-      text: "其他请求",
-    });
-    await request.result;
-
-    expect(events).toEqual([expect.objectContaining({ type: "content-delta", text: "回答" })]);
+    await expect(
+      client.continueSession("project", "session", "继续", () => undefined).result,
+    ).rejects.toThrow("bridge unavailable");
+    expect(disposed).toBe(true);
   });
 });
-
-const conversationId = "7e564f20-70ec-4a3d-b820-54299948635d";

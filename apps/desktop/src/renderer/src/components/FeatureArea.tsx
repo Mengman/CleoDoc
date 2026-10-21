@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { DesktopProjectState, MaterialImportTask } from "../../../shared/desktop-api.js";
 import type { NavigationId } from "../ui-types.js";
@@ -44,9 +44,30 @@ export function FeatureArea({
   const visibleDocuments =
     documents.projectId === projectId ? documents : { projectId, tabs: [], activeTabKey: null };
 
+  const documentsRef = useRef(visibleDocuments);
+  documentsRef.current = visibleDocuments;
+  const readVersions = useRef(new Map<string, symbol>());
+
   useEffect(() => {
+    readVersions.current.clear();
     setDocuments({ projectId, tabs: [], activeTabKey: null });
   }, [projectId]);
+
+  useEffect(
+    () =>
+      window.cleodoc.onChatMessageEvent((event) => {
+        // Reload visible manuscript facts when a file mutation settles in this project.
+        if (
+          event.projectId !== projectId ||
+          event.type !== "tool-end" ||
+          !["write", "edit"].includes(event.toolName)
+        )
+          return;
+        for (const tab of documentsRef.current.tabs)
+          if (tab.source === "manuscript") readDocument(event.projectId, tab);
+      }),
+    [projectId],
+  );
 
   function openManuscript(relativePath: string): void {
     openDocument("manuscript", relativePath);
@@ -98,6 +119,7 @@ export function FeatureArea({
       return;
     }
     setDocuments((current) => {
+      // Retain each existing document tab while selecting the requested one.
       const state = current.projectId === requestProjectId ? current : visibleDocuments;
       return {
         ...state,
@@ -105,14 +127,26 @@ export function FeatureArea({
         tabs: [...state.tabs, tab],
       };
     });
+    readDocument(requestProjectId, tab);
+  }
+
+  function readDocument(requestProjectId: string, tab: DocumentTab): void {
+    // Refresh a read-only tab after tool commits without letting an older read replace newer content.
+    const key = `${requestProjectId}:${documentTabKey(tab)}`;
+    const version = Symbol();
+    readVersions.current.set(key, version);
     const reader =
-      source === "manuscript"
-        ? window.cleodoc.readManuscriptDocument(reference)
-        : window.cleodoc.readMaterial(reference);
+      tab.source === "manuscript"
+        ? window.cleodoc.readManuscriptDocument(tab.reference)
+        : window.cleodoc.readMaterial(tab.reference);
     void reader
-      .then((result) => updateLoadedDocument(requestProjectId, tab, result))
+      .then((result) => {
+        if (readVersions.current.get(key) === version)
+          updateLoadedDocument(requestProjectId, tab, result);
+      })
       .catch(() => {
-        updateDocumentError(requestProjectId, tab, "无法读取文档");
+        if (readVersions.current.get(key) === version)
+          updateDocumentError(requestProjectId, tab, "无法读取文档");
       });
   }
 
@@ -125,6 +159,7 @@ export function FeatureArea({
   function closeDocument(tab: DocumentTab): void {
     // Remove one tab and activate its next neighbor when the active tab closes.
     setDocuments((current) => {
+      // Remove the current project tab and select an adjacent remaining tab.
       if (current.projectId !== projectId) return current;
       const closingKey = documentTabKey(tab);
       const closedIndex = current.tabs.findIndex((item) => documentTabKey(item) === closingKey);
@@ -188,25 +223,28 @@ export function FeatureArea({
     <section className="feature-area h-full min-h-0 min-w-0 overflow-hidden bg-background">
       {projectState.status === "closed" ? (
         <ProjectHome />
-      ) : activeNavigation === "settings" ? (
-        <SettingsWorkspace />
       ) : (
-        <CreativeWorkspace
-          activeSidebar={activeNavigation}
-          projectState={projectState}
-          documentTabs={visibleDocuments.tabs}
-          activeDocumentTabKey={visibleDocuments.activeTabKey}
-          onOpenManuscript={openManuscript}
-          onOpenMaterial={openMaterial}
-          onRenameMaterial={renameMaterial}
-          onDeleteMaterial={deleteMaterial}
-          materialImportTasks={materialImportTasks}
-          importsExpanded={importsExpanded}
-          onToggleMaterialImports={onToggleMaterialImports}
-          onCleanupMaterialImport={onCleanupMaterialImport}
-          onActivateDocument={activateDocument}
-          onCloseDocument={closeDocument}
-        />
+        <>
+          {activeNavigation === "settings" ? <SettingsWorkspace /> : null}
+          <div className={activeNavigation === "settings" ? "hidden" : "h-full min-h-0"}>
+            <CreativeWorkspace
+              activeSidebar={activeNavigation === "settings" ? "works" : activeNavigation}
+              projectState={projectState}
+              documentTabs={visibleDocuments.tabs}
+              activeDocumentTabKey={visibleDocuments.activeTabKey}
+              onOpenManuscript={openManuscript}
+              onOpenMaterial={openMaterial}
+              onRenameMaterial={renameMaterial}
+              onDeleteMaterial={deleteMaterial}
+              materialImportTasks={materialImportTasks}
+              importsExpanded={importsExpanded}
+              onToggleMaterialImports={onToggleMaterialImports}
+              onCleanupMaterialImport={onCleanupMaterialImport}
+              onActivateDocument={activateDocument}
+              onCloseDocument={closeDocument}
+            />
+          </div>
+        </>
       )}
     </section>
   );

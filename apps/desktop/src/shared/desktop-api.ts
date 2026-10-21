@@ -1,3 +1,19 @@
+export * from "./desktop-chat-api.js";
+import type {
+  DesktopProjectChatInput,
+  DesktopSessionInput,
+  DesktopSessionOperationInput,
+  RenameDesktopSessionInput,
+  DesktopSessionListResult,
+  DesktopSessionHistoryResult,
+  DesktopSessionCreateResult,
+  DesktopSessionActionResult,
+  DesktopChatCancelResult,
+  SendDesktopChatMessageInput,
+  SendDesktopChatMessageResult,
+  ResolveDesktopToolApprovalInput,
+  DesktopChatMessageEvent,
+} from "./desktop-chat-api.js";
 import { z } from "zod";
 import {
   operationErrorSchema as desktopOperationErrorSchema,
@@ -41,9 +57,12 @@ export const desktopChannels = {
   readManuscriptDocument: "desktop:read-manuscript-document",
   getLlmApiSettings: "desktop:get-llm-api-settings",
   saveLlmApiSettings: "desktop:save-llm-api-settings",
-  listConversations: "desktop:list-conversations",
-  createConversation: "desktop:create-conversation",
-  getConversationHistory: "desktop:get-conversation-history",
+  listSessions: "desktop:list-sessions",
+  createSession: "desktop:create-session",
+  getSessionHistory: "desktop:get-session-history",
+  renameSession: "desktop:rename-session",
+  compactSession: "desktop:compact-session",
+  cancelChat: "desktop:cancel-chat",
   sendChatMessage: "desktop:send-chat-message",
   resolveToolApproval: "desktop:resolve-tool-approval",
   chatMessageEvent: "desktop:chat-message-event",
@@ -233,7 +252,8 @@ export const cleanupMaterialImportResultSchema = z.discriminatedUnion("outcome",
 export const desktopLlmApiSettingsSchema = z
   .object({
     baseUrl: z.url(),
-    modelName: z.literal("deepseek-v4-flash"),
+    modelName: z.string().trim().min(1),
+    models: z.array(z.object({ id: z.string().min(1), displayName: z.string().min(1) }).strict()),
     apiKeyConfigured: z.boolean(),
     apiKeyLength: z.number().int().positive().max(4_096).nullable(),
     secureStorageAvailable: z.boolean(),
@@ -243,141 +263,13 @@ export const desktopLlmApiSettingsSchema = z
 export const saveDesktopLlmApiSettingsInputSchema = z
   .object({
     baseUrl: z.url(),
-    modelName: z.literal("deepseek-v4-flash"),
-    apiKey: z.string().trim().min(1).optional(),
+    modelName: z.string().trim().min(1),
+    apiKey: z.string().trim().min(1).max(4096).optional(),
   })
   .strict();
 
 export const desktopLlmApiSettingsResultSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("success"), settings: desktopLlmApiSettingsSchema }).strict(),
-  z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
-]);
-
-export const desktopConversationItemSchema = z
-  .object({
-    id: z.uuid(),
-    title: z.string().nullable(),
-  })
-  .strict();
-
-export const desktopConversationMessageSchema = z
-  .object({
-    id: z.uuid(),
-    role: z.enum(["user", "assistant"]),
-    content: z.string(),
-    reasoningContent: z.string().optional(),
-    sequence: z.number().int().nonnegative(),
-    createdAt: z.iso.datetime(),
-  })
-  .strict();
-
-const desktopUserMessageSchema = desktopConversationMessageSchema.extend({
-  role: z.literal("user"),
-});
-
-const desktopAssistantMessageSchema = desktopConversationMessageSchema.extend({
-  role: z.literal("assistant"),
-});
-
-export const getDesktopConversationHistoryInputSchema = z
-  .object({ conversationId: z.uuid() })
-  .strict();
-
-export const createDesktopConversationInputSchema = z
-  .object({ prompt: z.string().trim().min(1).max(100_000) })
-  .strict();
-
-export const sendDesktopChatMessageInputSchema = z
-  .object({
-    requestId: z.uuid(),
-    conversationId: z.uuid(),
-    prompt: z.string().trim().min(1).max(100_000),
-  })
-  .strict();
-
-export const desktopToolApprovalChoiceSchema = z.enum(["reject", "allow_once", "allow_until_exit"]);
-
-export const resolveDesktopToolApprovalInputSchema = z
-  .object({
-    requestId: z.uuid(),
-    conversationId: z.uuid(),
-    choice: desktopToolApprovalChoiceSchema,
-  })
-  .strict();
-
-export const desktopChatMessageEventSchema = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("reasoning-delta"),
-      requestId: z.uuid(),
-      conversationId: z.uuid(),
-      text: z.string().min(1),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("reasoning-complete"),
-      requestId: z.uuid(),
-      conversationId: z.uuid(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("content-delta"),
-      requestId: z.uuid(),
-      conversationId: z.uuid(),
-      text: z.string().min(1),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("tool-approval-requested"),
-      requestId: z.uuid(),
-      conversationId: z.uuid(),
-      approvalLabel: z.string().trim().min(1).max(100),
-    })
-    .strict(),
-]);
-
-export const desktopConversationListResultSchema = z.discriminatedUnion("outcome", [
-  z
-    .object({
-      outcome: z.literal("success"),
-      conversations: z.array(desktopConversationItemSchema),
-    })
-    .strict(),
-  z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
-]);
-
-export const desktopConversationHistoryResultSchema = z.discriminatedUnion("outcome", [
-  z
-    .object({
-      outcome: z.literal("success"),
-      conversation: desktopConversationItemSchema,
-      messages: z.array(desktopConversationMessageSchema).max(20),
-    })
-    .strict(),
-  z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
-]);
-
-export const desktopConversationCreateResultSchema = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("success"), conversation: desktopConversationItemSchema }).strict(),
-  z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
-]);
-
-export const sendDesktopChatMessageResultSchema = z.discriminatedUnion("outcome", [
-  z
-    .object({
-      outcome: z.literal("success"),
-      conversation: desktopConversationItemSchema,
-      messages: z.tuple([desktopUserMessageSchema, desktopAssistantMessageSchema]),
-    })
-    .strict(),
-  z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
-]);
-
-export const desktopToolApprovalResultSchema = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("success") }).strict(),
   z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
 ]);
 
@@ -406,24 +298,6 @@ export type WindowMenuId = z.infer<typeof windowMenuIdSchema>;
 export type DesktopLlmApiSettings = z.infer<typeof desktopLlmApiSettingsSchema>;
 export type SaveDesktopLlmApiSettingsInput = z.infer<typeof saveDesktopLlmApiSettingsInputSchema>;
 export type DesktopLlmApiSettingsResult = z.infer<typeof desktopLlmApiSettingsResultSchema>;
-export type DesktopConversationItem = z.infer<typeof desktopConversationItemSchema>;
-export type DesktopConversationMessage = z.infer<typeof desktopConversationMessageSchema>;
-export type GetDesktopConversationHistoryInput = z.infer<
-  typeof getDesktopConversationHistoryInputSchema
->;
-export type CreateDesktopConversationInput = z.infer<typeof createDesktopConversationInputSchema>;
-export type SendDesktopChatMessageInput = z.infer<typeof sendDesktopChatMessageInputSchema>;
-export type DesktopToolApprovalChoice = z.infer<typeof desktopToolApprovalChoiceSchema>;
-export type ResolveDesktopToolApprovalInput = z.infer<typeof resolveDesktopToolApprovalInputSchema>;
-export type DesktopChatMessageEvent = z.infer<typeof desktopChatMessageEventSchema>;
-export type DesktopConversationListResult = z.infer<typeof desktopConversationListResultSchema>;
-export type DesktopConversationHistoryResult = z.infer<
-  typeof desktopConversationHistoryResultSchema
->;
-export type DesktopConversationCreateResult = z.infer<typeof desktopConversationCreateResultSchema>;
-export type SendDesktopChatMessageResult = z.infer<typeof sendDesktopChatMessageResultSchema>;
-export type DesktopToolApprovalResult = z.infer<typeof desktopToolApprovalResultSchema>;
-
 export interface CleoDocDesktopApi {
   readonly getRuntimeInfo: () => Promise<DesktopRuntimeInfo>;
   readonly getThemeBootstrap: () => Promise<DesktopThemeBootstrap>;
@@ -459,18 +333,19 @@ export interface CleoDocDesktopApi {
   readonly saveLlmApiSettings: (
     input: SaveDesktopLlmApiSettingsInput,
   ) => Promise<DesktopLlmApiSettingsResult>;
-  readonly listConversations: () => Promise<DesktopConversationListResult>;
-  readonly createConversation: (
-    input: CreateDesktopConversationInput,
-  ) => Promise<DesktopConversationCreateResult>;
-  readonly getConversationHistory: (
-    input: GetDesktopConversationHistoryInput,
-  ) => Promise<DesktopConversationHistoryResult>;
+  readonly listSessions: (input: DesktopProjectChatInput) => Promise<DesktopSessionListResult>;
+  readonly createSession: (input: DesktopProjectChatInput) => Promise<DesktopSessionCreateResult>;
+  readonly getSessionHistory: (input: DesktopSessionInput) => Promise<DesktopSessionHistoryResult>;
+  readonly renameSession: (input: RenameDesktopSessionInput) => Promise<DesktopSessionActionResult>;
+  readonly compactSession: (
+    input: DesktopSessionOperationInput,
+  ) => Promise<DesktopSessionActionResult>;
+  readonly cancelChat: (input: DesktopSessionOperationInput) => Promise<DesktopChatCancelResult>;
   readonly sendChatMessage: (
     input: SendDesktopChatMessageInput,
   ) => Promise<SendDesktopChatMessageResult>;
   readonly resolveToolApproval: (
     input: ResolveDesktopToolApprovalInput,
-  ) => Promise<DesktopToolApprovalResult>;
+  ) => Promise<DesktopSessionActionResult>;
   readonly onChatMessageEvent: (listener: (event: DesktopChatMessageEvent) => void) => () => void;
 }

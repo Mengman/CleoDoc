@@ -6,11 +6,13 @@ import { app, BrowserWindow, dialog, Menu, nativeTheme, safeStorage } from "elec
 import {
   AppStateService,
   getSoftwareUserConfigPath,
+  getSoftwareConfig,
+  readSystemInstructions,
   initializeSoftwareConfig,
   type AppThemePreference,
 } from "../../../../packages/config/src/index.js";
 import { DesktopCredentialStore } from "./desktop-credential-store.js";
-import { ProviderService } from "../../../../packages/model-providers/src/index.js";
+import { openDesktopChat } from "./desktop-chat-runtime.js";
 import { DesktopChatService } from "./desktop-chat-service.js";
 import { DesktopLlmSettingsService } from "./desktop-llm-settings.js";
 import { DesktopProjectRuntime, toDesktopOperationError } from "./desktop-project-runtime.js";
@@ -98,7 +100,6 @@ async function startDesktop(): Promise<void> {
     path.join(path.dirname(getSoftwareUserConfigPath()), "credentials", "openai-compatible.bin"),
     {
       isAvailable: async () => {
-        // Reject Electron's insecure Linux plaintext fallback.
         const available = await safeStorage.isAsyncEncryptionAvailable();
         return (
           available &&
@@ -109,17 +110,30 @@ async function startDesktop(): Promise<void> {
       decrypt: (encrypted) => safeStorage.decryptStringAsync(encrypted),
     },
   );
-  const providerService = new ProviderService({ credentials: credentialStore });
-  const projectRuntime = new DesktopProjectRuntime({
+  const homeDirectory = path.dirname(getSoftwareUserConfigPath());
+  const projectRuntime: DesktopProjectRuntime = new DesktopProjectRuntime({
     appStateService,
     busyTimeoutMs: loadedConfig.config.database.busyTimeoutMs,
+    openChat: (runtime) =>
+      openDesktopChat(runtime, {
+        agentDir: path.join(homeDirectory, "pi"),
+        approvals: desktopChat.approvals,
+        getConfig: getSoftwareConfig,
+        readApiKey: (providerId) => credentialStore.readApiKey(providerId),
+        readSystemInstructions: () =>
+          readSystemInstructions({
+            bundledFile: path.resolve(path.dirname(defaultConfigPath), "..", "system.md"),
+            homeDirectory,
+            systemInstructionFile: getSoftwareConfig().agent.systemInstructionFile,
+          }),
+      }),
     materials: createDesktopMaterialServiceOptions(
       loadedConfig.config,
       path.resolve(path.dirname(defaultConfigPath), ".."),
     ),
   });
-  const llmSettings = new DesktopLlmSettingsService(providerService);
-  const desktopChat = new DesktopChatService();
+  const llmSettings = new DesktopLlmSettingsService(credentialStore);
+  const desktopChat: DesktopChatService = new DesktopChatService(projectRuntime);
   let restoreError: { code: string; message: string } | undefined;
   try {
     await projectRuntime.restorePreviousProject();
@@ -160,7 +174,6 @@ async function startDesktop(): Promise<void> {
   );
   const window = openMainWindow();
   nativeTheme.on("updated", () => {
-    // Follow operating-system changes while the saved preference remains System.
     if (themePreference !== "system") return;
     currentTheme = resolveDesktopTheme(themePreference);
     if (mainWindow === null || mainWindow.isDestroyed()) return;
@@ -205,7 +218,6 @@ async function startDesktop(): Promise<void> {
   });
 
   async function confirmQuitWithMaterialImports(): Promise<boolean> {
-    // Confirm the exit without a question once the window no longer exists to answer it.
     if (mainWindow === null || mainWindow.isDestroyed()) return true;
     return await confirmMaterialImportInterruption(mainWindow, projectRuntime, "quit");
   }

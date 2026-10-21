@@ -1,14 +1,10 @@
+import { registerDesktopChatIpc } from "./desktop-chat-ipc.js";
 import path from "node:path";
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent } from "electron";
 
-import { AppError } from "../../../../packages/contracts/src/index.js";
 import {
   desktopChannels,
-  desktopConversationHistoryResultSchema,
-  desktopConversationCreateResultSchema,
-  desktopConversationListResultSchema,
-  desktopToolApprovalResultSchema,
   manuscriptListResultSchema,
   manuscriptDocumentsChangedEventSchema,
   materialListResultSchema,
@@ -31,11 +27,6 @@ import {
   desktopThemePreferenceSchema,
   desktopThemeSettingsResultSchema,
   desktopThemeSettingsSchema,
-  getDesktopConversationHistoryInputSchema,
-  createDesktopConversationInputSchema,
-  resolveDesktopToolApprovalInputSchema,
-  sendDesktopChatMessageInputSchema,
-  sendDesktopChatMessageResultSchema,
   showWindowMenuInputSchema,
   saveDesktopLlmApiSettingsInputSchema,
   renameDesktopMaterialInputSchema,
@@ -245,6 +236,7 @@ export function registerDesktopIpc(
   // 2. Register project lifecycle and LLM settings operations with validated safe results.
   // 3. Register native menu handling and connect its existing project action.
   runtime.onManuscriptDocumentsChanged((event) => {
+    // Deliver validated manuscript changes only to the current live window.
     const window = resolveMainWindow();
     if (window === null || window.isDestroyed()) return;
     window.webContents.send(
@@ -254,6 +246,7 @@ export function registerDesktopIpc(
   });
 
   runtime.onMaterialImportProgress((event) => {
+    // Deliver validated material progress only to the current live window.
     const window = resolveMainWindow();
     if (window === null || window.isDestroyed()) return;
     window.webContents.send(
@@ -284,6 +277,7 @@ export function registerDesktopIpc(
   });
 
   ipcMain.handle(desktopChannels.saveThemeSettings, async (event, rawInput: unknown) => {
+    // Validate the theme preference and return a safe persistence result.
     requireMainWindow(event, resolveMainWindow);
     try {
       const preference = desktopThemePreferenceSchema.parse(rawInput);
@@ -337,7 +331,6 @@ export function registerDesktopIpc(
   });
 
   ipcMain.handle(desktopChannels.getMaterialImportHistory, async (event) => {
-    // Return the tracked import history of the active project for a late-mounted panel.
     requireMainWindow(event, resolveMainWindow);
     return materialImportHistoryResultSchema.parse({
       outcome: "success",
@@ -520,110 +513,13 @@ export function registerDesktopIpc(
     }
   });
 
-  ipcMain.handle(desktopChannels.listConversations, (event) => {
-    // Return only the current project's renderer-safe conversation list.
-    requireMainWindow(event, resolveMainWindow);
-    try {
-      return desktopConversationListResultSchema.parse({
-        outcome: "success",
-        conversations: runtime.listConversations().map(({ id, title }) => ({ id, title })),
-      });
-    } catch (error) {
-      return desktopConversationListResultSchema.parse({
-        outcome: "error",
-        error: toDesktopOperationError(error),
-      });
-    }
-  });
-
-  ipcMain.handle(desktopChannels.createConversation, async (event, rawInput: unknown) => {
-    // Create a new project-bound conversation before its first streamed message is sent.
-    requireMainWindow(event, resolveMainWindow);
-    try {
-      const input = createDesktopConversationInputSchema.parse(rawInput);
-      return desktopConversationCreateResultSchema.parse({
-        outcome: "success",
-        conversation: await chat.createConversation(input.prompt),
-      });
-    } catch (error) {
-      return desktopConversationCreateResultSchema.parse({
-        outcome: "error",
-        error: toDesktopOperationError(error),
-      });
-    }
-  });
-
-  ipcMain.handle(desktopChannels.getConversationHistory, (event, rawInput: unknown) => {
-    // Return a validated and bounded projection of the selected conversation history.
-    // 1. Validate the conversation identifier supplied by the renderer.
-    // 2. Query through the current project runtime so project ownership is enforced.
-    // 3. Remove internal message fields and validate the complete response contract.
-    requireMainWindow(event, resolveMainWindow);
-    try {
-      const input = getDesktopConversationHistoryInputSchema.parse(rawInput);
-      const history = runtime.getRecentConversationHistory(input.conversationId);
-      return desktopConversationHistoryResultSchema.parse({
-        outcome: "success",
-        conversation: { id: history.conversation.id, title: history.conversation.title },
-        messages: history.messages.map((message) => ({
-          id: message.id,
-          role: message.role,
-          content: message.content,
-          ...(message.reasoningContent === undefined
-            ? {}
-            : { reasoningContent: message.reasoningContent }),
-          sequence: message.sequence,
-          createdAt: message.createdAt,
-        })),
-      });
-    } catch (error) {
-      return desktopConversationHistoryResultSchema.parse({
-        outcome: "error",
-        error: toDesktopOperationError(error),
-      });
-    }
-  });
-
-  ipcMain.handle(desktopChannels.sendChatMessage, async (event, rawInput: unknown) => {
-    // Validate one desktop chat command and bind its stream to the invoking main window.
-    const window = requireMainWindow(event, resolveMainWindow);
-    try {
-      const input = sendDesktopChatMessageInputSchema.parse(rawInput);
-      const result = await chat.send(input, (streamEvent) => {
-        if (window.isDestroyed()) return;
-        window.webContents.send(desktopChannels.chatMessageEvent, streamEvent);
-      });
-      return sendDesktopChatMessageResultSchema.parse({
-        outcome: "success",
-        ...result,
-      });
-    } catch (error) {
-      return sendDesktopChatMessageResultSchema.parse({
-        outcome: "error",
-        error: toDesktopOperationError(error),
-      });
-    }
-  });
-
-  ipcMain.handle(desktopChannels.resolveToolApproval, (event, rawInput: unknown) => {
-    // Resolve only the pending Tool approval correlated to this renderer's chat request.
-    requireMainWindow(event, resolveMainWindow);
-    try {
-      const input = resolveDesktopToolApprovalInputSchema.parse(rawInput);
-      if (!chat.resolveToolApproval(input)) {
-        throw new AppError("VALIDATION_ERROR", "当前授权请求已失效。");
-      }
-      return desktopToolApprovalResultSchema.parse({ outcome: "success" });
-    } catch (error) {
-      return desktopToolApprovalResultSchema.parse({
-        outcome: "error",
-        error: toDesktopOperationError(error),
-      });
-    }
-  });
+  registerDesktopChatIpc(chat, (event) => requireMainWindow(event, resolveMainWindow));
 
   ipcMain.handle(desktopChannels.showWindowMenu, async (event, rawInput: unknown) => {
-    // Validate a menu request and display the matching native menu for the calling window.
+    // Display the validated native menu for the trusted main window.
+    // 1. Resolve the requested menu and remembered project choices.
+    // 2. Bind existing project operations and their explicit error dialogs.
+    // 3. Open the menu at the validated window-relative coordinates.
     const input = showWindowMenuInputSchema.parse(rawInput);
     const window = requireMainWindow(event, resolveMainWindow);
     const recentProjects = await runtime.getRecentProjects();
@@ -633,6 +529,7 @@ export function registerDesktopIpc(
         onCreateProject: () => {
           // Keep project-creation failures separate from the current workspace contents.
           void chooseAndCreateProject(window, runtime).then((result) => {
+            // Show a safe project-creation error when the native picker operation fails.
             if (result.outcome !== "error") return;
             void dialog.showMessageBox(window, {
               type: "error",
@@ -664,7 +561,9 @@ export function registerDesktopIpc(
         },
         themePreference: getThemeSettings().preference,
         onSetThemePreference: (preference) => {
+          // Apply a chosen native theme and expose only its safe failure.
           void setThemePreference(preference).catch((error: unknown) => {
+            // Show the stable configuration error without exposing technical details.
             const safeError = toDesktopOperationError(error);
             void dialog.showMessageBox(window, {
               type: "error",

@@ -10,22 +10,24 @@ function createSavedApiKeyMask(length: number | null): string {
 }
 
 export function LlmApiSettings(): ReactNode {
-  // Load and edit the temporary OpenAI-compatible connection used for DeepSeek debugging.
+  // Load and edit the explicit OpenAI-compatible connection used by native pi sessions.
   // 1. Read renderer-safe settings without requesting the saved API key.
-  // 2. Submit endpoint, fixed catalog model, and an optional replacement API key.
+  // 2. Submit endpoint, configured catalog model, and an optional replacement API key.
   // 3. Report save failures locally and refresh the non-secret configured status.
   const [settings, setSettings] = useState<DesktopLlmApiSettings | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [modelName, setModelName] = useState("deepseek-v4-flash");
+  const [modelName, setModelName] = useState("");
   const [status, setStatus] = useState("正在读取配置…");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    // Load the explicit configured endpoint and model catalog into this mounted form.
     let active = true;
     void window.cleodoc
       .getLlmApiSettings()
       .then((loaded) => {
+        // Apply the loaded selection and secret mask without revealing stored credentials.
         if (!active) return;
         setSettings(loaded);
         setBaseUrl(loaded.baseUrl);
@@ -42,9 +44,9 @@ export function LlmApiSettings(): ReactNode {
   }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    // Validate and save the temporary DeepSeek connection.
+    // Validate and save the explicit model connection.
     // 1. Reject a missing key or model outside the current packaged catalog.
-    // 2. Submit the endpoint, fixed model, and optional replacement secret through typed IPC.
+    // 2. Submit the endpoint, selected model, and optional replacement secret through typed IPC.
     // 3. Clear secret input on success and always restore the interactive form state.
     event.preventDefault();
     if (settings === null || saving) return;
@@ -54,8 +56,8 @@ export function LlmApiSettings(): ReactNode {
       setStatus("请输入 API Key");
       return;
     }
-    if (modelName.trim() !== "deepseek-v4-flash") {
-      setStatus("当前仅支持模型 deepseek-v4-flash");
+    if (!settings.models.some((model) => model.id === modelName)) {
+      setStatus("请选择已配置的模型");
       return;
     }
     setSaving(true);
@@ -63,7 +65,7 @@ export function LlmApiSettings(): ReactNode {
     try {
       const result = await window.cleodoc.saveLlmApiSettings({
         baseUrl,
-        modelName: "deepseek-v4-flash",
+        modelName,
         ...(normalizedApiKey === "" || normalizedApiKey === savedApiKeyMask
           ? {}
           : { apiKey: normalizedApiKey }),
@@ -94,10 +96,10 @@ export function LlmApiSettings(): ReactNode {
         </div>
         <div>
           <h3 id="llm-api-settings-title" className="m-0 text-[15px] text-foreground">
-            DeepSeek API
+            模型 API
           </h3>
           <p className="mb-0 mt-[5px] text-[11px] text-muted-foreground">
-            当前通过 OpenAI-compatible 接口用于开发调试。
+            使用已配置的 OpenAI-compatible 模型，修改后从下一轮请求生效。
           </p>
         </div>
       </div>
@@ -134,13 +136,23 @@ export function LlmApiSettings(): ReactNode {
         </label>
         <label className="grid gap-2 text-[11px] text-foreground">
           <span>Model Name</span>
-          <Input
-            type="text"
-            required
+          <select
             value={modelName}
             onChange={(event) => setModelName(event.target.value)}
-            pattern="deepseek-v4-flash"
-          />
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+            aria-label="模型"
+          >
+            {settings !== null && !settings.models.some((model) => model.id === modelName) ? (
+              <option value={modelName} disabled>
+                {modelName}（当前配置不可用）
+              </option>
+            ) : null}
+            {(settings?.models ?? []).map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.displayName}
+              </option>
+            ))}
+          </select>
         </label>
         <div className="flex items-center justify-between gap-4 pt-1">
           <p

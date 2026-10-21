@@ -70,35 +70,3 @@ export function asAppError(error: unknown): AppError {
 
   return new AppError("INTERNAL_ERROR", "发生未预期的内部错误。", { cause: error });
 }
-
-export function getExitCode(code: AppErrorCode): number {
-  // Map stable application errors to command exit codes.
-  // 1. Distinguish invalid input and missing project resources.
-  // 2. Preserve provider and cancellation exit semantics.
-  // 3. Use the general failure code for remaining application errors.
-  switch (code) {
-    case "VALIDATION_ERROR":
-      return 2;
-    case "PROJECT_NOT_FOUND":
-    case "DOCUMENT_NOT_FOUND":
-    case "MATERIAL_NOT_FOUND":
-    case "EMBEDDING_MODEL_NOT_FOUND":
-      return 3;
-    case "PROJECT_ALREADY_EXISTS":
-    case "PROJECT_DIRECTORY_NOT_EMPTY":
-    case "DOCUMENT_ALREADY_EXISTS":
-    case "MATERIAL_ALREADY_EXISTS":
-      return 4;
-    case "PROVIDER_AUTH_ERROR":
-      return 5;
-    case "PROVIDER_RATE_LIMITED":
-      return 6;
-    case "PROVIDER_TIMEOUT":
-      return 7;
-    case "GENERATION_CANCELLED":
-    case "EMBEDDING_TASK_CANCELLED":
-      return 130;
-    default:
-      return 1;
-  }
-}

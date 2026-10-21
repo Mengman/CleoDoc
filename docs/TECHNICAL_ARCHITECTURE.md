@@ -1,10 +1,10 @@
 # CleoDoc 当前技术架构
 
-> 核对日期：2026-10-21，M0～M3 已提交，M4 服务层已实现、待检查。当前是模块化单体，按六边形目标架构逐步改造；目标方案见 [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)。
+> 核对日期：2026-10-21，M0～M4 已提交，M5 Desktop 接入已实现、待检查。当前是模块化单体，按六边形目标架构逐步改造；目标方案见 [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)。
 
 ## 当前可用边界
 
-项目创建、打开、关闭、正文读取、资料导入与本地检索继续可用。数据库已重构为新基线；旧 SQL 对话、自研 Loop、压缩与 Tool Runtime 已删除。原生 pi Session 存储可以独立验证，Desktop 聊天暂时返回 FEATURE_UNAVAILABLE。M3 已实现集中工具与授权，M4 已组装 pi 模型与 Chat 用例并通过 fake/本地 HTTP 验证；真实模型待验收，M5 接回界面。
+项目创建、打开、关闭、正文读取、资料导入和本地检索继续可用。Desktop 已通过项目 ChatService 接入原生 pi Session、模型、集中工具和授权，支持并行 Session、完整历史、压缩与取消。旧 SQL 对话、自研 Loop、压缩、Tool Runtime、CLI 与 model-providers 已删除；真实模型/GGUF、安装版和 Web 尚未验收。
 
 ## 模块与实际代码
 
@@ -21,8 +21,6 @@
 | rag                      | 本地 GGUF 模型、Embedding Worker、混合排序、去重和证据预算；database 提供 FTS5 与 sqlite-vec。                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | config                   | 软件 YAML、主题、凭据配置及系统指令文件选择；安装默认 system.md 与用户替代文件分离。                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | contracts / filesystem   | 公共 Schema、类型、稳定错误；共享路径边界与原子文件保存。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| model-providers          | 暂供现有模型设置使用；M4 新对话已使用 pi 模型接入，设置页残留依赖在 M7 清理。                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| CLI                      | 旧非聊天命令暂留，聊天/TUI 已停用；不建设新的 CLI 功能，M7 删除入口。                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 project 的生产源码不依赖 Electron、具体数据库或 pi SDK。Desktop 通过 ProjectService 的端口注入存储、写锁、资料适配与宿主服务。PiSessions 属于 agent 技术适配器，直接使用原生 SessionManager 并复用 AgentSession；项目文件检查由 session-files.ts 函数提供。它在宿主服务中装配，随项目取消和关闭；业务 Chat/Session 用例归属 project。
 
@@ -53,4 +51,4 @@ Session 恢复只接受 ID，从当前项目 sessions 目录解析文件。严�
 
 完整字段、故障规则和验收入口见 [数据库与项目存储设计](./DATABASE_DESIGN.md)，实施状态以 [开发计划](./DEVELOPMENT_PLAN.md) 为准。当前验证使用真实 SQLite/pi SDK 和 fake 模型，未代替真实供应商、安装版或断电测试。
 
-M4 运行流程与验证边界见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
+M4 运行流程见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)，M5 生产装配、事件与 UI 状态见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。

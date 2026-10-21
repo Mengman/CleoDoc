@@ -1,6 +1,6 @@
 # CleoDoc pi Agent 迁移设计
 
-> 日期：2026-10-20。状态：目标架构与第 6 节授权流程已确认；M0～M3 已提交，M4 服务层已实现、待检查；真实模型待验收，Desktop 接入在 M5。
+> 日期：2026-10-21。状态：目标架构与第 6 节授权流程已确认；M0～M4 已提交，M5 Desktop 接入已实现、待检查；真实模型/GGUF 待验收。
 >
 > 本文统一维护迁移范围、架构、Session、工具授权和阶段验收。当前实现见[技术架构](./TECHNICAL_ARCHITECTURE.md)，任务状态见[开发计划](./DEVELOPMENT_PLAN.md)。接口工作命名和存储字段在相应阶段落实，不视为已发布能力。
 
@@ -53,7 +53,7 @@ flowchart TB
 | rag                        | 保留融合、去重、预算和本地 Embedding；算法与 GGUF/Worker 适配按职责隔离。                                      |
 | database                   | 只保留可重建的资料索引、数据库归属信息及存储适配；删除旧消息、Session、压缩、模型调用审计表和相关 Repository。 |
 | config / contracts         | 保留配置、跨模块 DTO、Schema、错误；删除仅服务旧 Loop 的类型，不向 Renderer 暴露 SDK 对象。                    |
-| model-providers / apps/cli | 新 Desktop 闭环通过后删除，必要配置与错误语义移至对应拥有者。                                                  |
+| model-providers / apps/cli | M5 后按用户批准已删除；模型接入使用 pi，必要配置与安全凭据由 config/Desktop 提供。                                                  |
 
 project 不依赖 Electron、React、具体 pi SDK、node:sqlite 或 GGUF 运行库。只为真实外部依赖定义接口；不为每个函数增加转发层或 DI 框架。
 
@@ -307,7 +307,7 @@ M1 可先整理不依赖 SDK 的边界；M2 之后推进 M3/M4，二者通过后
 | 通用事件总线、命令总线、持久任务/工作流引擎                  | 显式业务调用、有限状态和项目内事件订阅。                      |
 | 每个函数一个接口、提前拆多个 RAG/文件包、全套插件 ABI        | 只在真实外部依赖处加接口，按实际规模组织目录。                |
 
-仍需落实的输入只有：M0 精确 SDK 制品及 Node/Electron 要求；M2 格式字段、表结构与存储恢复验证；M3 内置文件工具接入能否满足业务规则；M4 压缩触发设置；M6 搜索服务与配置；实际 UI 和发布范围。这些在对应阶段验收前确定，不提前搭建假实现。
+M0 的 SDK 与运行时、M2 的存储、M3 的集中工具、M4 的原生压缩和 M5 的 Desktop 接入已落实。当前保留真实供应商/GGUF、M5 人工检查及安装版验收；M6 搜索服务与配置仍待选定，不提前搭建假实现。
 
 ## 10. 调研依据与验证边界
 
@@ -325,3 +325,5 @@ M0 已锁定 npm `@earendil-works/pi-coding-agent@1.3.0`、`@earendil-works/pi-a
 领域细节继续由[数据库](./DATABASE_DESIGN.md)、[资料解析](./DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md)、[本地 RAG](./LOCAL_RAG_INGESTION_DESIGN.md)和[配置设计](./SOFTWARE_CONFIGURATION_DESIGN.md)维护；实现切换时同步，不在此复制字段字典。
 
 M4 的实际源码、配置映射和验证入口见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
+
+M5 的生产接线与实际窗口验证见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。

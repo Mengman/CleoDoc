@@ -124,6 +124,7 @@ export class PiSessions implements AgentSessions {
       sessions: records.map((record) => ({
         id: record.id,
         title: record.name ?? null,
+        firstMessage: record.firstMessage,
         createdAt: record.created.toISOString(),
         updatedAt: record.modified.toISOString(),
         messageCount: record.messageCount,
@@ -174,7 +175,7 @@ export class PiSessions implements AgentSessions {
       state.signal.throwIfAborted();
       await agent.prompt(input.text);
       const last = agent.messages.findLast((message) => message.role === "assistant");
-      if (last?.role === "assistant" && last.stopReason === "error")
+      if (!state.signal.aborted && last?.role === "assistant" && last.stopReason === "error")
         state.error ??= providerFailure(last.errorMessage);
       return agent;
     });
@@ -328,6 +329,7 @@ export class PiSessions implements AgentSessions {
   }
 
   private checkpoint(cached: CachedSession): Promise<void> {
+    // Validate and synchronize the native record at an operation boundary.
     return checkpointSession(
       this.options.root,
       this.options.projectId,
@@ -486,7 +488,6 @@ export class PiSessions implements AgentSessions {
     action: (agent: AgentSession, state: SessionRunState) => Promise<T>,
     validate?: (manager: SessionManager) => void,
   ): Promise<T> {
-    // Claim the record synchronously after loading, then expose completion for project shutdown.
     const cached = await this.loadSession(input.sessionId);
     const state = this.beginRun(cached, input.signal, input);
     const pending = this.performOperation(cached, state, action, validate);

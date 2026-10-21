@@ -24,16 +24,7 @@ llm:
 
   timeouts:
     connectionMs: 60000
-    streamIdleMs: 120000
     overallMs: 1200000
-
-context:
-  # TODO: Tokenizer 适配完成后，删除固定预留并只按上下文窗口比例计算。
-  nextUserInputReserveTokens: 32768
-  nextUserInputReserveRatio: 0.05
-  safetyMarginRatio: 0.05
-  softCompactionRatio: 0.75
-  hardCompactionRatio: 0.9
 
 agent:
   systemInstructionFile: null
@@ -78,6 +69,3 @@ materials:
 
 database:
   busyTimeoutMs: 5000
-
-debug:
-  enabled: false

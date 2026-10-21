@@ -58,19 +58,9 @@ export const softwareConfigSchema = z
         timeouts: z
           .object({
             connectionMs: positiveInteger,
-            streamIdleMs: positiveInteger,
             overallMs: positiveInteger,
           })
           .strict(),
-      })
-      .strict(),
-    context: z
-      .object({
-        nextUserInputReserveTokens: positiveInteger,
-        nextUserInputReserveRatio: positiveRatio,
-        safetyMarginRatio: positiveRatio,
-        softCompactionRatio: positiveRatio,
-        hardCompactionRatio: positiveRatio,
       })
       .strict(),
     agent: z
@@ -117,19 +107,8 @@ export const softwareConfigSchema = z
       .strict(),
     materials: z.object({ maxImportBytes: positiveInteger }).strict(),
     database: z.object({ busyTimeoutMs: positiveInteger }).strict(),
-    debug: z.object({ enabled: z.boolean() }).strict(),
   })
-  .strict()
-  .superRefine((value, context) => {
-    // Reject reversed legacy context display thresholds while the old UI still uses them.
-    if (value.context.softCompactionRatio >= value.context.hardCompactionRatio) {
-      context.addIssue({
-        code: "custom",
-        message: "softCompactionRatio 必须小于 hardCompactionRatio。",
-        path: ["context", "softCompactionRatio"],
-      });
-    }
-  });
+  .strict();
 
 export type SoftwareConfig = z.infer<typeof softwareConfigSchema>;
 export type ProviderModelCapabilities = z.infer<typeof modelCapabilitiesSchema>;

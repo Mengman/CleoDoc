@@ -1,409 +1,384 @@
 import { MessageSquareText } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-
 import type {
   DesktopChatMessageEvent,
-  DesktopConversationItem,
-  DesktopConversationMessage,
+  DesktopSessionItem,
+  DesktopSessionEntry,
   DesktopProjectState,
   DesktopToolApprovalChoice,
 } from "../../../../shared/desktop-api.js";
 import { DesktopChatClient } from "../../desktop-chat-client.js";
 import { ChatComposer } from "./ChatComposer.js";
-import { ConversationChat } from "./ConversationChat.js";
-import { ConversationList } from "./ConversationList.js";
+import { SessionChat } from "./SessionChat.js";
+import { SessionList } from "./SessionList.js";
+import {
+  createOptimisticUserMessage,
+  updateStreamingAssistantMessage,
+} from "./chat-stream-state.js";
+
+type ApprovalEvent = Extract<DesktopChatMessageEvent, { type: "tool-approval-requested" }>;
+interface SessionView {
+  readonly entries: readonly DesktopSessionEntry[];
+  readonly draft: string;
+  readonly loaded: boolean;
+  readonly error: string | null;
+  readonly approvals: readonly ApprovalEvent[];
+  readonly resolvingApprovalId: string | null;
+  readonly requestId: string | null;
+  readonly activity: string | null;
+  readonly reasoningMessageId: string | null;
+}
+function emptyView(): SessionView {
+  // Create independent transient view state for one native session.
+  return {
+    entries: [],
+    draft: "",
+    loaded: false,
+    error: null,
+    approvals: [],
+    resolvingApprovalId: null,
+    requestId: null,
+    activity: null,
+    reasoningMessageId: null,
+  };
+}
 
 export interface ChatPanelProps {
   readonly projectState: DesktopProjectState;
 }
 
 export function ChatPanel({ projectState }: ChatPanelProps): ReactNode {
-  // Coordinate project-bound conversation browsing, drafting, and message submission.
-  // 1. Reset conversation data and drafts only when the active project changes or closes.
-  // 2. Load each selected conversation once and retain its messages while switching views.
-  // 3. Keep an independent unsent draft for every opened conversation.
-  // 4. Incrementally merge persisted turns and live reasoning/content into the retained list.
+  // Keep independent session views while project use cases own execution and persistence.
+  // 1. Load native session metadata and retain per-session drafts and live output.
+  // 2. Correlate parallel tasks and approvals without a global sending flag.
+  // 3. Replace temporary output with saved native history after every outcome.
   const projectId = projectState.status === "open" ? projectState.project.id : null;
-  const desktopChatClient = useRef(new DesktopChatClient(window.cleodoc)).current;
-  const requestVersion = useRef(0);
-  const selectedConversationId = useRef<string | null>(null);
-  const [conversations, setConversations] = useState<readonly DesktopConversationItem[]>([]);
-  const [selected, setSelected] = useState<DesktopConversationItem | null>(null);
-  const [messagesByConversation, setMessagesByConversation] = useState<
-    Readonly<Record<string, readonly DesktopConversationMessage[]>>
-  >({});
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
-  const [newConversationDraft, setNewConversationDraft] = useState("");
-  const [listScrollTop, setListScrollTop] = useState(0);
+  const client = useRef(new DesktopChatClient(window.cleodoc)).current;
+  const mounted = useRef(true);
+  const requests = useRef(new Map<string, string>());
+  const [sessions, setSessions] = useState<readonly DesktopSessionItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [views, setViews] = useState<Readonly<Record<string, SessionView>>>({});
+  const [newDraft, setNewDraft] = useState("");
+  const [creating, setCreating] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [creatingConversation, setCreatingConversation] = useState(false);
-  const activeRequestId = useRef<string | null>(null);
-  const [activeSendingConversationId, setActiveSendingConversationId] = useState<string | null>(
-    null,
-  );
-  const [streamingReasoningMessageId, setStreamingReasoningMessageId] = useState<string | null>(
-    null,
-  );
-  const [pendingToolApproval, setPendingToolApproval] = useState<{
-    readonly requestId: string;
-    readonly conversationId: string;
-    readonly approvalLabel: string;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [listScrollTop, setListScrollTop] = useState(0);
 
   useEffect(() => {
-    requestVersion.current += 1;
-    const version = requestVersion.current;
-    let active = true;
-    setConversations([]);
-    setSelected(null);
-    selectedConversationId.current = null;
-    setMessagesByConversation({});
-    setDrafts({});
-    setNewConversationDraft("");
-    setPendingToolApproval(null);
-    setListScrollTop(0);
-    setError(null);
-    if (projectId === null) return () => undefined;
-    setLoading(true);
-    void window.cleodoc
-      .listConversations()
-      .then((result) => {
-        if (!active || version !== requestVersion.current) return;
-        if (result.outcome === "error") setError(result.error.message);
-        else setConversations(result.conversations);
-      })
-      .catch(() => {
-        if (active && version === requestVersion.current) setError("无法加载项目对话");
-      })
-      .finally(() => {
-        if (active && version === requestVersion.current) setLoading(false);
-      });
+    mounted.current = true;
+    if (projectId !== null) void loadList();
     return () => {
-      active = false;
+      mounted.current = false;
     };
   }, [projectId]);
 
-  function openConversation(conversation: DesktopConversationItem): void {
-    // Load the selected conversation without allowing an older response to replace it.
-    // 1. Publish the selection immediately and invalidate earlier requests.
-    // 2. Read the bounded messages through Typed IPC.
-    // 3. Apply only the newest response and settle its loading state.
-    requestVersion.current += 1;
-    const version = requestVersion.current;
-    selectedConversationId.current = conversation.id;
-    setSelected(conversation);
-    setError(null);
-    if (Object.hasOwn(messagesByConversation, conversation.id)) {
-      setLoading(false);
-      return;
-    }
+  function updateView(sessionId: string, update: (view: SessionView) => SessionView): void {
+    if (mounted.current)
+      setViews((current) => ({
+        ...current,
+        [sessionId]: update(current[sessionId] ?? emptyView()),
+      }));
+  }
+
+  async function loadList(): Promise<void> {
+    // Refresh persisted metadata while retaining explicitly created in-memory drafts.
+    // 1. Query native records within the captured project scope.
+    // 2. Merge only unsaved local drafts and expose invalid-file diagnostics.
+    // 3. Ignore unmounted views and settle list loading after every outcome.
+    if (projectId === null) return;
     setLoading(true);
-    void window.cleodoc
-      .getConversationHistory({ conversationId: conversation.id })
-      .then((result) => {
-        if (version !== requestVersion.current) return;
-        if (result.outcome === "error") setError(result.error.message);
-        else {
-          setSelected(result.conversation);
-          setMessagesByConversation((current) => ({
-            ...current,
-            [conversation.id]: result.messages,
-          }));
-        }
-      })
-      .catch(() => {
-        if (version === requestVersion.current) setError("无法加载当前对话");
-      })
-      .finally(() => {
-        if (version === requestVersion.current) setLoading(false);
-      });
-  }
-
-  function updateDraft(value: string): void {
-    if (selected === null) {
-      setNewConversationDraft(value);
-      return;
-    }
-    setDrafts((current) => ({ ...current, [selected.id]: value }));
-  }
-
-  async function startConversation(prompt: string): Promise<void> {
-    // Create and select a new conversation before sending its first message.
-    // 1. Keep the list draft unchanged until conversation creation succeeds.
-    // 2. Add and select the new conversation before the streaming reply can arrive.
-    // 3. Reuse the regular send path so first and later messages behave identically.
-    if (creatingConversation || activeRequestId.current !== null) return;
-    setCreatingConversation(true);
-    setError(null);
     try {
-      const result = await window.cleodoc.createConversation({ prompt });
+      const result = await window.cleodoc.listSessions({ projectId });
+      if (!mounted.current) return;
+      if (result.outcome === "error") setListError(result.error.message);
+      else {
+        setSessions((current) => [
+          ...result.sessions,
+          ...current.filter(
+            (item) =>
+              item.messageCount === 0 && !result.sessions.some((saved) => saved.id === item.id),
+          ),
+        ]);
+        setListError(
+          result.invalid.length > 0
+            ? result.invalid.map((item) => `${item.fileName}：${item.message}`).join("；")
+            : null,
+        );
+      }
+    } catch {
+      if (mounted.current) setListError("无法加载项目对话。");
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
+  }
+
+  async function loadHistory(sessionId: string): Promise<void> {
+    // Use the original ordered branch, including tools and compaction boundaries.
+    if (projectId === null) return;
+    try {
+      const result = await window.cleodoc.getSessionHistory({ projectId, sessionId });
+      if (result.outcome === "error")
+        updateView(sessionId, (view) => ({ ...view, loaded: true, error: result.error.message }));
+      else updateView(sessionId, (view) => ({ ...view, loaded: true, entries: result.entries }));
+    } catch {
+      updateView(sessionId, (view) => ({ ...view, error: "无法读取已保存的对话记录。" }));
+    }
+  }
+
+  function openSession(session: DesktopSessionItem): void {
+    setSelectedId(session.id);
+    if (!views[session.id]?.loaded) void loadHistory(session.id);
+  }
+
+  async function startSession(prompt: string): Promise<void> {
+    // Create a native draft before submitting its first turn without blocking other sessions.
+    if (projectId === null || creating) return;
+    setCreating(true);
+    try {
+      const result = await window.cleodoc.createSession({ projectId });
+      if (!mounted.current) return;
       if (result.outcome === "error") {
-        setError(result.error.message);
+        setListError(result.error.message);
         return;
       }
-      selectedConversationId.current = result.conversation.id;
-      setSelected(result.conversation);
-      setConversations((current) => [
-        result.conversation,
-        ...current.filter((conversation) => conversation.id !== result.conversation.id),
-      ]);
-      setMessagesByConversation((current) => ({ ...current, [result.conversation.id]: [] }));
-      setNewConversationDraft("");
-      await sendMessage(result.conversation, prompt);
+      setSessions((current) => [result.session, ...current]);
+      setSelectedId(result.session.id);
+      setNewDraft("");
+      void perform(result.session, { kind: "send", prompt });
     } catch {
-      setError("无法创建对话，请稍后重试");
+      if (mounted.current) setListError("无法创建新对话。");
     } finally {
-      setCreatingConversation(false);
+      if (mounted.current) setCreating(false);
     }
   }
 
-  async function sendMessage(conversation: DesktopConversationItem, prompt: string): Promise<void> {
-    // Send one prompt into the supplied conversation and apply desktop-client results to UI state.
-    // 1. Append the submitted text optimistically and clear only that conversation's draft.
-    // 2. Delegate IPC correlation and stream subscription lifetime to DesktopChatClient.
-    // 3. Replace only this turn's temporary messages with its persisted incremental result.
-    const draftKey = conversation.id;
-    if (prompt.length === 0 || activeRequestId.current !== null) return;
-
-    requestVersion.current += 1;
-    const request = desktopChatClient.continueConversation(conversation.id, prompt, (event) =>
-      acceptChatEvent(event),
-    );
-    const requestId = request.requestId;
-    activeRequestId.current = requestId;
-    setActiveSendingConversationId(conversation.id);
-    setError(null);
-    setDrafts((current) => ({ ...current, [draftKey]: "" }));
-    setMessagesByConversation((current) => ({
-      ...current,
-      [conversation.id]: [
-        ...(current[conversation.id] ?? []),
-        createOptimisticUserMessage(requestId, prompt),
-      ],
+  async function perform(
+    session: DesktopSessionItem,
+    operation: { kind: "send"; prompt: string } | { kind: "compact" },
+  ): Promise<void> {
+    // Run one session independently and reconcile all outcomes with the JSONL fact source.
+    // 1. Register the request before awaiting IPC and show only temporary live output.
+    // 2. Preserve errors and unsent drafts without retrying a possibly committed action.
+    // 3. Refresh native history, clear approvals and release this session's busy state.
+    if (projectId === null || requests.current.has(session.id)) return;
+    const request =
+      operation.kind === "send"
+        ? client.continueSession(projectId, session.id, operation.prompt, acceptEvent)
+        : client.compactSession(projectId, session.id, acceptEvent);
+    requests.current.set(session.id, request.requestId);
+    updateView(session.id, (view) => ({
+      ...view,
+      loaded: true,
+      error: null,
+      requestId: request.requestId,
+      activity: operation.kind === "compact" ? "正在压缩上下文…" : "正在生成…",
+      draft: operation.kind === "send" ? "" : view.draft,
+      entries:
+        operation.kind === "send"
+          ? [...view.entries, createOptimisticUserMessage(request.requestId, operation.prompt)]
+          : view.entries,
     }));
     try {
       const result = await request.result;
       if (result.outcome === "error") {
-        if (selectedConversationId.current === conversation.id) {
-          setError(result.error.message);
-        }
-        return;
-      }
-      setConversations((current) => [
-        result.conversation,
-        ...current.filter((item) => item.id !== result.conversation.id),
-      ]);
-      setMessagesByConversation((current) => ({
-        ...current,
-        [result.conversation.id]: replaceTemporaryMessages(
-          current[result.conversation.id] ?? [],
-          requestId,
-          result.messages,
-        ),
-      }));
-      if (selectedConversationId.current === result.conversation.id) {
-        setSelected(result.conversation);
+        updateView(session.id, (view) => ({
+          ...view,
+          error: result.error.message,
+          draft: operation.kind === "send" && view.draft === "" ? operation.prompt : view.draft,
+        }));
       }
     } catch {
-      if (selectedConversationId.current === conversation.id) {
-        setError("消息发送失败，请稍后重试");
-      }
+      updateView(session.id, (view) => ({
+        ...view,
+        error: "无法确认请求结果，请检查已保存记录后再决定是否继续。",
+      }));
     } finally {
-      if (activeRequestId.current === requestId) activeRequestId.current = null;
-      setStreamingReasoningMessageId(null);
-      setActiveSendingConversationId(null);
-      setPendingToolApproval((current) => (current?.requestId === requestId ? null : current));
-    }
-  }
-
-  function resolveToolApproval(choice: DesktopToolApprovalChoice): void {
-    // Submit one pending authorization choice and restore the control only if the request is stale.
-    // 1. Remove the visible control immediately to prevent duplicate decisions.
-    // 2. Resolve the correlated main-process approval through Typed IPC.
-    // 3. Restore the control and report a safe error only when it could not be accepted.
-    const approval = pendingToolApproval;
-    if (approval === null) return;
-    setPendingToolApproval(null);
-    void window.cleodoc
-      .resolveToolApproval({
-        requestId: approval.requestId,
-        conversationId: approval.conversationId,
-        choice,
-      })
-      .then(
-        (result) => {
-          if (result.outcome === "error") {
-            setError(result.error.message);
-            setPendingToolApproval(approval);
-          }
-        },
-        () => {
-          setError("无法提交授权决定，请稍后重试");
-          setPendingToolApproval(approval);
-        },
-      );
-  }
-
-  function acceptChatEvent(event: DesktopChatMessageEvent): void {
-    // Merge one correlated stream event into its retained conversation state.
-    // 1. Complete reasoning only for the currently visible conversation.
-    // 2. Append reasoning or content deltas to that conversation's temporary assistant message.
-    // 3. Track active reasoning disclosure only while its conversation remains visible.
-    const messageId = `streaming-${event.requestId}`;
-    if (event.type === "tool-approval-requested") {
-      setPendingToolApproval({
-        requestId: event.requestId,
-        conversationId: event.conversationId,
-        approvalLabel: event.approvalLabel,
-      });
-      return;
-    }
-    if (event.type === "reasoning-complete") {
-      if (event.conversationId === selectedConversationId.current) {
-        setStreamingReasoningMessageId(null);
+      if (mounted.current) {
+        await loadHistory(session.id);
+        await loadList();
+        updateView(session.id, (view) => ({
+          ...view,
+          requestId: null,
+          activity: null,
+          approvals: [],
+          reasoningMessageId: null,
+        }));
       }
-      return;
-    }
-    setMessagesByConversation((current) => ({
-      ...current,
-      [event.conversationId]: updateStreamingAssistantMessage(
-        current[event.conversationId] ?? [],
-        messageId,
-        event.type,
-        event.text,
-      ),
-    }));
-    if (
-      event.type === "reasoning-delta" &&
-      event.conversationId === selectedConversationId.current
-    ) {
-      setStreamingReasoningMessageId(messageId);
+      requests.current.delete(session.id);
     }
   }
 
-  const messages = selected === null ? [] : (messagesByConversation[selected.id] ?? []);
+  function acceptEvent(event: DesktopChatMessageEvent): void {
+    // Route each correlated native event into only its session's visible state.
+    // 1. Queue simultaneous tool approvals and remove them by their unique approval IDs.
+    // 2. Append text and reasoning independently without touching persisted entry order.
+    // 3. Show native tool and compaction progress without changing other sessions.
+    updateView(event.sessionId, (view) => {
+      // Merge one native event without affecting another session's view.
+      // 1. Queue or remove an exact approval request.
+      // 2. Append live reasoning and text to this request's temporary entry.
+      // 3. Update only transient tool and compaction progress.
+      if (event.type === "tool-approval-requested")
+        return { ...view, approvals: [...view.approvals, event] };
+      if (event.type === "tool-approval-ended")
+        return {
+          ...view,
+          approvals: view.approvals.filter((item) => item.approvalId !== event.approvalId),
+        };
+      if (event.type === "text-delta" || event.type === "reasoning-delta")
+        return {
+          ...view,
+          entries: updateStreamingAssistantMessage(
+            view.entries,
+            `streaming-${event.requestId}`,
+            event.type,
+            event.text,
+          ),
+          reasoningMessageId:
+            event.type === "reasoning-delta" ? `streaming-${event.requestId}` : null,
+        };
+      const activity =
+        event.type === "tool-start"
+          ? `正在执行：${event.toolName}`
+          : event.type === "tool-end"
+            ? `${event.toolName}：${event.isError ? "未完成" : "已完成"}`
+            : event.type === "compaction-start"
+              ? "正在压缩上下文…"
+              : "压缩处理结束";
+      return { ...view, activity, reasoningMessageId: null };
+    });
+  }
 
-  if (projectState.status === "closed") {
+  async function resolveApproval(
+    approval: ApprovalEvent,
+    choice: DesktopToolApprovalChoice,
+  ): Promise<void> {
+    // Send the exact approval scope and keep the decision controls disabled until it settles.
+    // 1. Prevent duplicate clicks on the currently displayed approval.
+    // 2. Leave queue removal to the correlated ended event from Main.
+    // 3. Restore interactive controls after transport failure so cancellation remains available.
+    if (views[approval.sessionId]?.resolvingApprovalId === approval.approvalId) return;
+    updateView(approval.sessionId, (view) => ({
+      ...view,
+      resolvingApprovalId: approval.approvalId,
+    }));
+    try {
+      const result = await window.cleodoc.resolveToolApproval({
+        projectId: approval.projectId,
+        sessionId: approval.sessionId,
+        approvalId: approval.approvalId,
+        choice,
+      });
+      if (result.outcome === "error")
+        updateView(approval.sessionId, (view) => ({ ...view, error: result.error.message }));
+    } catch {
+      updateView(approval.sessionId, (view) => ({
+        ...view,
+        error: "无法提交授权决定，请重试或停止本次任务。",
+      }));
+    } finally {
+      updateView(approval.sessionId, (view) => ({ ...view, resolvingApprovalId: null }));
+    }
+  }
+
+  async function cancel(sessionId: string): Promise<void> {
+    // Stop only the request currently displayed for this session.
+    const requestId = requests.current.get(sessionId);
+    if (projectId === null || requestId === undefined) return;
+    try {
+      const result = await window.cleodoc.cancelChat({ projectId, sessionId, requestId });
+      if (result.outcome === "error")
+        updateView(sessionId, (view) => ({ ...view, error: result.error.message }));
+    } catch {
+      updateView(sessionId, (view) => ({ ...view, error: "无法停止任务，请稍后重试。" }));
+    }
+  }
+
+  async function rename(sessionId: string, title: string): Promise<void> {
+    // Update the title through the project use case and retain the native session identity.
+    if (projectId === null) return;
+    try {
+      const result = await window.cleodoc.renameSession({ projectId, sessionId, title });
+      if (result.outcome === "error")
+        updateView(sessionId, (view) => ({ ...view, error: result.error.message }));
+      else if (mounted.current)
+        setSessions((current) =>
+          current.map((item) => (item.id === sessionId ? { ...item, title } : item)),
+        );
+    } catch {
+      updateView(sessionId, (view) => ({ ...view, error: "无法保存对话标题。" }));
+    }
+  }
+
+  const selected = sessions.find((session) => session.id === selectedId) ?? null;
+  const view = selected === null ? emptyView() : (views[selected.id] ?? emptyView());
+  const approval = view.approvals[0];
+  if (projectId === null)
     return (
-      <aside className="grid min-h-0 min-w-0 content-center justify-items-center gap-2.5 border-l border-border bg-surface p-8 text-center text-muted-foreground">
-        <MessageSquareText className="size-7 text-primary" />
-        <strong className="text-xs text-foreground">尚未打开项目</strong>
-        <span className="max-w-60 text-[10px] leading-relaxed">
-          通过文件菜单打开项目后，这里将展示项目对话。
-        </span>
+      <aside className="grid place-content-center border-l border-border p-8 text-muted-foreground">
+        <MessageSquareText />
+        <p>打开项目后开始对话。</p>
       </aside>
     );
-  }
-
   return (
     <aside className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] border-l border-border bg-surface">
       {selected === null ? (
-        <ConversationList
-          conversations={conversations}
+        <SessionList
+          sessions={sessions}
           loading={loading}
-          error={error}
+          error={listError}
           scrollTop={listScrollTop}
-          onSelect={openConversation}
+          onSelect={openSession}
           onScrollTopChange={setListScrollTop}
+          states={Object.fromEntries(
+            Object.entries(views).map(([id, value]) => [
+              id,
+              value.approvals.length > 0 ? "等待授权" : value.requestId !== null ? "运行中" : "",
+            ]),
+          )}
         />
       ) : (
-        <ConversationChat
-          conversation={selected}
-          messages={messages}
-          loading={loading}
-          error={error}
-          streamingReasoningMessageId={streamingReasoningMessageId}
-          onBack={() => {
-            requestVersion.current += 1;
-            selectedConversationId.current = null;
-            setSelected(null);
-            setError(null);
-            setLoading(false);
-          }}
+        <SessionChat
+          session={selected}
+          entries={view.entries}
+          loading={!view.loaded}
+          error={view.error}
+          activity={view.activity}
+          busy={view.requestId !== null}
+          streamingReasoningMessageId={view.reasoningMessageId}
+          onBack={() => setSelectedId(null)}
+          onRename={(title) => void rename(selected.id, title)}
+          onCompact={() => void perform(selected, { kind: "compact" })}
+          onCancel={() => void cancel(selected.id)}
         />
       )}
       <ChatComposer
-        value={selected === null ? newConversationDraft : (drafts[selected.id] ?? "")}
-        disabled={creatingConversation || activeSendingConversationId !== null}
+        value={selected === null ? newDraft : view.draft}
+        disabled={creating || (selected !== null && view.requestId !== null)}
         placeholder={selected === null ? "开始新的对话…" : "继续当前对话…"}
         approval={
-          pendingToolApproval === null
+          approval === undefined
             ? null
             : {
-                approvalLabel: pendingToolApproval.approvalLabel,
-                onAllowOnce: () => resolveToolApproval("allow_once"),
-                onReject: () => resolveToolApproval("reject"),
-                onAllowUntilExit: () => resolveToolApproval("allow_until_exit"),
+                approvalLabel: approval.message,
+                disabled: view.resolvingApprovalId === approval.approvalId,
+                onAllowOnce: () => void resolveApproval(approval, "allow_once"),
+                onReject: () => void resolveApproval(approval, "reject"),
+                onAllowUntilExit: () => void resolveApproval(approval, "allow_until_exit"),
               }
         }
-        onChange={updateDraft}
+        onChange={(draft) =>
+          selected === null
+            ? setNewDraft(draft)
+            : updateView(selected.id, (current) => ({ ...current, draft }))
+        }
         onSubmit={(prompt) =>
-          void (selected === null ? startConversation(prompt) : sendMessage(selected, prompt))
+          void (selected === null
+            ? startSession(prompt)
+            : perform(selected, { kind: "send", prompt }))
         }
       />
     </aside>
   );
-}
-
-export function createOptimisticUserMessage(
-  requestId: string,
-  content: string,
-): DesktopConversationMessage {
-  // Create the temporary user message shown before persistence completes.
-  return {
-    id: `optimistic-${requestId}`,
-    role: "user",
-    content,
-    sequence: Number.MAX_SAFE_INTEGER - 1,
-    createdAt: new Date().toISOString(),
-  };
-}
-
-export function updateStreamingAssistantMessage(
-  messages: readonly DesktopConversationMessage[],
-  messageId: string,
-  eventType: "reasoning-delta" | "content-delta",
-  text: string,
-): readonly DesktopConversationMessage[] {
-  // Merge a model delta into the single temporary assistant message for this request.
-  // 1. Create the assistant placeholder when the first reasoning or content delta arrives.
-  // 2. Keep reasoning and final content in their separate message fields.
-  // 3. Append later deltas without changing the order of surrounding messages.
-  const existing = messages.find((message) => message.id === messageId);
-  if (existing === undefined) {
-    return [
-      ...messages,
-      {
-        id: messageId,
-        role: "assistant",
-        content: eventType === "content-delta" ? text : "",
-        ...(eventType === "reasoning-delta" ? { reasoningContent: text } : {}),
-        sequence: Number.MAX_SAFE_INTEGER,
-        createdAt: new Date().toISOString(),
-      },
-    ];
-  }
-  return messages.map((message) =>
-    message.id !== messageId
-      ? message
-      : {
-          ...message,
-          content: eventType === "content-delta" ? message.content + text : message.content,
-          ...(eventType === "reasoning-delta"
-            ? { reasoningContent: (message.reasoningContent ?? "") + text }
-            : {}),
-        },
-  );
-}
-
-export function replaceTemporaryMessages(
-  messages: readonly DesktopConversationMessage[],
-  requestId: string,
-  persistedMessages: readonly DesktopConversationMessage[],
-): readonly DesktopConversationMessage[] {
-  // Replace only the completed turn while preserving every previously loaded message.
-  const temporaryIds = new Set([`optimistic-${requestId}`, `streaming-${requestId}`]);
-  const retained = messages.filter((message) => !temporaryIds.has(message.id));
-  return [...retained, ...persistedMessages].sort((left, right) => left.sequence - right.sequence);
 }

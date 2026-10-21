@@ -1,29 +1,31 @@
 import { MessageSquareText } from "lucide-react";
 import { useEffect, useRef, type ReactNode, type UIEvent } from "react";
 
-import type { DesktopConversationItem } from "../../../../shared/desktop-api.js";
+import type { DesktopSessionItem } from "../../../../shared/desktop-api.js";
 
-export interface ConversationListProps {
-  readonly conversations: readonly DesktopConversationItem[];
+export interface SessionListProps {
+  readonly states: Readonly<Record<string, string>>;
+  readonly sessions: readonly DesktopSessionItem[];
   readonly loading: boolean;
   readonly error: string | null;
   readonly scrollTop: number;
-  readonly onSelect: (conversation: DesktopConversationItem) => void;
+  readonly onSelect: (session: DesktopSessionItem) => void;
   readonly onScrollTopChange: (scrollTop: number) => void;
 }
 
-export function ConversationList({
-  conversations,
+export function SessionList({
+  sessions,
+  states,
   loading,
   error,
   scrollTop,
   onSelect,
   onScrollTopChange,
-}: ConversationListProps): ReactNode {
-  // Render the current project's conversations in repository order.
-  // 1. Restore the previous list position when returning from a conversation.
+}: SessionListProps): ReactNode {
+  // Render the current project's sessions in repository order.
+  // 1. Restore the previous list position when returning from a session.
   // 2. Show loading, error, empty, or populated states without unsupported actions.
-  // 3. Report scroll changes and forward the selected conversation to the parent panel.
+  // 3. Report scroll changes and forward the selected session to the parent panel.
   const listReference = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -49,28 +51,32 @@ export function ConversationList({
       {error !== null ? (
         <p className="mx-[18px] my-6 text-center text-[10px] text-destructive">{error}</p>
       ) : null}
-      {!loading && error === null && conversations.length === 0 ? (
+      {!loading && error === null && sessions.length === 0 ? (
         <div className="grid content-center justify-items-center gap-2.5 px-5 py-12 text-center text-muted-foreground">
           <MessageSquareText className="size-7 text-primary" />
           <strong className="text-xs text-foreground">当前项目暂无对话</strong>
         </div>
       ) : null}
-      {conversations.length > 0 ? (
+      {sessions.length > 0 ? (
         <div
           ref={listReference}
           className="grid min-h-0 content-start gap-1.5 overflow-x-hidden overflow-y-auto p-3 [scrollbar-gutter:stable]"
           onScroll={handleScroll}
         >
-          {conversations.map((conversation) => (
+          {sessions.map((session) => (
             <button
-              key={conversation.id}
+              key={session.id}
+              data-session-id={session.id}
               type="button"
               className="grid w-full grid-cols-[24px_minmax(0,1fr)] items-center gap-2.5 rounded-lg border border-transparent bg-transparent p-3 text-left text-muted-foreground hover:border-border hover:bg-accent hover:text-foreground [&>svg]:size-[17px] [&>svg]:text-primary"
-              onClick={() => onSelect(conversation)}
+              onClick={() => onSelect(session)}
             >
               <MessageSquareText />
               <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[11px]">
-                {conversation.title?.trim() || "未命名对话"}
+                {session.title?.trim() || session.firstMessage?.slice(0, 60) || "未命名对话"}
+                {states[session.id] ? (
+                  <small className="ml-2 text-primary">{states[session.id]}</small>
+                ) : null}
               </span>
             </button>
           ))}

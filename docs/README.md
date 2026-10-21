@@ -1,6 +1,6 @@
 # CleoDoc 文档索引
 
-本目录记录 CleoDoc 的产品、当前实现和专题设计。v0.1 CLI 与 v0.2 Desktop 已完成，v0.3 已完成 UI 框架、页面迁移和资料导入进度/历史。原后续开发计划已暂停；pi 六边形目标架构已通过审核，M0～M3 已提交，M4 对话服务层已实现、待检查；Desktop 聊天等待 M5 接入。
+本目录记录 CleoDoc 的产品、当前实现和专题设计。v0.1 CLI 与 v0.2 Desktop 已完成，v0.3 已完成 UI 框架、页面迁移和资料导入进度/历史。原后续开发计划已暂停；pi 六边形目标架构已通过审核，M0～M5 已提交，M5 Desktop 接入待用户检查，旧 CLI/Provider 与无用途实现已按批准清理；真实供应商与 GGUF 验收仍单独执行。
 
 ## 阅读顺序
 
@@ -18,9 +18,10 @@
 | [技术架构](./TECHNICAL_ARCHITECTURE.md)                              | 当前源码对应的运行/模块图、调用流程、数据所有权及与旧描述的差异                                 | pi 最终实施方案、逐项进度、完整字段字典        |
 | [开发计划](./DEVELOPMENT_PLAN.md)                                    | 当前迁移调研优先级、原计划暂停范围、已有状态与发布门                                            | 重复领域设计                                   |
 | [数据库与项目存储设计](./DATABASE_DESIGN.md)                         | M2 已通过审核的表结构、文件事实源、Session/指令存储、项目锁与恢复；新项目格式 v2、数据库基线 v1 | RAG 排序算法、实际 SDK/数据库实现和 UI 设计    |
-| [会话压缩设计](./SESSION_COMPACTION_DESIGN.md)                       | Session 预算、压缩、切换、恢复和历史回查                                                        | 通用 Tool 规范                                 |
+| [旧会话压缩方案（历史对照）](./SESSION_COMPACTION_DESIGN.md)                       | 旧自研预算、分段压缩与输入设计；当前实现见 pi 主笔对话运行                                                        | 通用 Tool 规范                                 |
 | [Tool Call 设计](./TOOL_CALL_DESIGN.md)                              | 当前原生工具清单、授权与缓存、文件版本保护及 M3 验收                                            | 文档编辑模型和 RAG 排序算法                    |
 | [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)                       | M4 的 Session 类图、并发/回收、环境更新、原生压缩、历史和验证入口                              | Desktop UI 与 Web 能力                         |
+| [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md) | M5 的生产装配、Typed IPC、并行视图、授权和真实窗口验证 | pi SDK 内部运行与 Web 能力 |
 | [pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)                  | 统一的迁移范围、目标架构、SDK/Session、工具授权和阶段验收                                       | 当前实现与执行状态；状态由开发计划维护         |
 | [Electron IPC 模块化调研](./ELECTRON_IPC_MODULARIZATION_RESEARCH.md) | 成熟应用源码对照、桌面领域通信分层、生命周期与性能边界                                          | 已实施的 IPC 重构或性能结论；尚未修改桌面代码  |
 | [CDM 设计](./CDM_DOCUMENT_FORMAT_DESIGN.md)                          | CleoDoc 统一文档协议、标签、Node ID 和开放 Schema 问题                                          | 导入流水线和数据库存储                         |

@@ -1,17 +1,12 @@
-import { ArrowUp, ChevronDown } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import { useLayoutEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { Button } from "../ui/button.js";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../ui/dropdown-menu.js";
 import { Textarea } from "../ui/textarea.js";
 
 export interface ChatApprovalActions {
   readonly approvalLabel: string;
+  readonly disabled: boolean;
   readonly onAllowOnce: () => void;
   readonly onReject: () => void;
   readonly onAllowUntilExit: () => void;
@@ -35,7 +30,7 @@ export function ChatComposer({
   onSubmit,
 }: ChatComposerProps): ReactNode {
   // Render a controlled composer that supports keyboard and button submission.
-  // 1. Keep the textarea value owned by the parent so conversation drafts can be switched.
+  // 1. Keep the textarea value owned by the parent so session drafts can be switched.
   // 2. Submit on Enter while preserving Shift+Enter for multiline prompts.
   // 3. Disable sending while a request is active or the draft is empty.
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -94,34 +89,38 @@ export function ChatComposer({
       />
       <div className="flex min-h-[34px] items-center justify-end gap-2">
         {approval === null ? null : (
-          <div className="flex items-center overflow-hidden rounded-md">
-            <Button
-              type="button"
-              size="sm"
-              className="h-[34px] rounded-r-none px-3 text-[11px]"
-              onClick={allowOnce}
-            >
-              请求{approval.approvalLabel}：允许
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  className="h-[34px] w-7 rounded-l-none border-l border-primary-foreground/20"
-                  aria-label="展开授权选项"
-                >
-                  <ChevronDown className="size-[14px]" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="end">
-                <DropdownMenuItem variant="destructive" onSelect={reject}>
-                  拒绝
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={allowUntilExit}>总是允许</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+          <section
+            className="min-w-0 flex-1 space-y-2 rounded-md border border-border p-2"
+            aria-label="工具授权"
+          >
+            <p className="m-0 whitespace-pre-wrap break-all text-[11px] text-foreground">
+              {approval.approvalLabel}
+            </p>
+            <div className="flex flex-wrap gap-1">
+              <Button type="button" size="sm" disabled={approval.disabled} onClick={allowOnce}>
+                本次允许
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={approval.disabled}
+                onClick={reject}
+              >
+                本次拒绝
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                title="本次程序运行期间，对同一工具及同一操作范围保持允许"
+                disabled={approval.disabled}
+                onClick={allowUntilExit}
+              >
+                总是允许
+              </Button>
+            </div>
+          </section>
         )}
         <Button
           type="submit"

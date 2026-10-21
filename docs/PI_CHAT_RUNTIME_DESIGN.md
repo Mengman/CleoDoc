@@ -1,6 +1,6 @@
 # pi 主笔对话运行（M4）
 
-服务层按已确认设计重写，待用户审查。自动测试使用真实 pi SDK、SQLite、fake Provider 和本地 HTTP 服务；Desktop 接线属于 M5，真实模型与 GGUF 闭环单独验收。
+M4 已提交 ac831fa；M5 已将 Desktop 接入，待用户检查。自动测试使用真实 pi SDK、SQLite、fake Provider 和本地 HTTP 服务；真实模型与 GGUF 闭环单独验收。Desktop 接线见 [M5 设计](./DESKTOP_PI_CHAT_DESIGN.md)。
 
 ## 职责与对象
 
@@ -102,7 +102,7 @@ AgentSession 首次生成/压缩时创建，空白记录和历史查询无需创
 4. 明确调用原生 prompt 或 compact，等待原生空闲，核对并同步 JSONL 后才确认完成。
 5. 清理本轮取消监听、超时和 runState，更新最后使用时间；保留原生对象以便继续。
 
-不同 Session 可同时执行，同一 Session 的生成、压缩与标题写入互斥。取消按 sessionId 找到项目任务，不影响其他 Session；切换界面不会关闭或取消正在执行的 Session。事件带 projectId/sessionId，观察者异常不打断保存。M5 负责界面与 IPC 接线。
+不同 Session 可同时执行，同一 Session 的生成、压缩与标题写入互斥。取消按 sessionId 找到项目任务，不影响其他 Session；切换界面不会关闭或取消正在执行的 Session。事件带 projectId/sessionId，观察者异常不打断保存。M5 已接入界面与 IPC，命令还按 requestId 隔离。
 
 SessionRunState 记录当前操作的输入、取消、完成信号、超时、工具轮数和错误；它不是另一份对话模型。ChatService 的任务表还覆盖读取指令阶段，PiSessions 的 runState 管原生执行阶段。
 
@@ -110,7 +110,7 @@ SessionRunState 记录当前操作的输入、取消、完成信号、超时、�
 
 - 不提供单条 Session 的用户关闭操作。关闭项目或退出程序时，停止接收操作，取消所有运行任务，等待保存检查，再释放原生实例、业务资源与项目锁。
 - 默认闲置 30 分钟回收，每分钟检查；宿主可通过 idleTimeoutMs 调整。仅回收无当前操作且原生实例空闲的条目，运行多久都不会因闲置策略被回收。历史访问、标题修改和操作完成会更新使用时间；列表刷新不会唤醒全部缓存。
-- 未写入真实消息的空白 Session 只存在于内存。标题和项目归属条目不单独创建 JSONL；项目关闭或闲置回收后不保留。M5 遇到过期空白 ID 时，应明确新建草稿。
+- 未写入真实消息的空白 Session 只存在于内存。标题和项目归属条目不单独创建 JSONL；项目关闭或闲置回收后不保留。Desktop 遇到过期空白 ID 时明确提示，由用户新建草稿。
 - 已保存 Session 回收后，原 JSONL 不变；下次访问按原 ID 恢复，首次再次执行时重新装配 AgentSession。
 - 普通取消、配置错误、供应商失败或压缩失败保留可继续使用的对象。保存核对失败会清除不安全缓存并报告错误，原文件保留，后续恢复仍需通过校验。
 
@@ -142,7 +142,7 @@ SessionRunState 记录当前操作的输入、取消、完成信号、超时、�
 
 摘要失败保留原始记录并报告；内容不足时提示无需压缩。模型上下文使用原生压缩投影，完整历史使用 getBranch 的原始消息和压缩条目，不混入兄弟分支，不另存 DTO。摘要不成为作品事实源。
 
-请求超时通过原生 SettingsManager 的 retry.provider.timeoutMs 设置，沿用配置字段 connectionMs；实际语义由 pi 的协议实现决定。普通请求重试关闭，原生上下文溢出恢复保留。streamIdleMs 暂仅供旧 Provider 使用，嵌入 pi 的新链路尚未接入独立的响应体空闲检测，不将请求超时描述为流空闲超时。
+请求超时通过原生 SettingsManager 的 retry.provider.timeoutMs 设置，沿用配置字段 connectionMs；实际语义由 pi 的协议实现决定。普通请求重试关闭，原生上下文溢出恢复保留。旧 streamIdleMs 字段和 Provider 已删除；当前不另建响应体空闲检测，不将原生请求超时描述为流空闲超时。
 
 整轮操作的 overallMs 由 PiSessions 管理，涵盖模型、工具和压缩。输出 Token 上限由原生模型配置和摘要预算决定，取消调用 AgentSession.abort。sanitizePiStreamErrors 不覆盖超时、Token 参数或取消信号，只在保存前脱敏错误文本；保留原生部分输出、用量和终止状态，上下文错误保留安全标记供 pi 判断。工具轮数通过原生 finishTurn 限制，达到上限时已完成结果仍可在原 Session 中继续使用。
 

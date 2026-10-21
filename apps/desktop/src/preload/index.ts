@@ -1,3 +1,11 @@
+import {
+  desktopProjectChatInputSchema,
+  desktopSessionInputSchema,
+  desktopSessionOperationInputSchema,
+  renameDesktopSessionInputSchema,
+  desktopSessionActionResultSchema,
+  desktopChatCancelResultSchema,
+} from "../shared/desktop-api.js";
 import { contextBridge, ipcRenderer } from "electron";
 
 import {
@@ -5,10 +13,9 @@ import {
   desktopChannels,
   desktopLlmApiSettingsResultSchema,
   desktopLlmApiSettingsSchema,
-  desktopConversationHistoryResultSchema,
-  desktopConversationCreateResultSchema,
-  desktopToolApprovalResultSchema,
-  desktopConversationListResultSchema,
+  desktopSessionHistoryResultSchema,
+  desktopSessionCreateResultSchema,
+  desktopSessionListResultSchema,
   desktopChatMessageEventSchema,
   desktopThemeBootstrapSchema,
   desktopThemeChangedEventSchema,
@@ -36,8 +43,6 @@ import {
   showWindowMenuInputSchema,
   saveDesktopLlmApiSettingsInputSchema,
   renameDesktopMaterialInputSchema,
-  getDesktopConversationHistoryInputSchema,
-  createDesktopConversationInputSchema,
   resolveDesktopToolApprovalInputSchema,
   sendDesktopChatMessageInputSchema,
 } from "../shared/desktop-api.js";
@@ -145,7 +150,6 @@ const desktopApi: CleoDocDesktopApi = {
       ),
     ),
   onMaterialImportProgress: (listener) => {
-    // Validate whole-history import snapshots and return a disposer for the wrapped IPC listener.
     const handleEvent = (_event: Electron.IpcRendererEvent, rawEvent: unknown): void => {
       listener(materialImportProgressEventSchema.parse(rawEvent));
     };
@@ -161,22 +165,46 @@ const desktopApi: CleoDocDesktopApi = {
         saveDesktopLlmApiSettingsInputSchema.parse(input),
       ),
     ),
-  listConversations: async () =>
-    desktopConversationListResultSchema.parse(
-      await ipcRenderer.invoke(desktopChannels.listConversations),
-    ),
-  createConversation: async (input) =>
-    desktopConversationCreateResultSchema.parse(
+  listSessions: async (input) =>
+    desktopSessionListResultSchema.parse(
       await ipcRenderer.invoke(
-        desktopChannels.createConversation,
-        createDesktopConversationInputSchema.parse(input),
+        desktopChannels.listSessions,
+        desktopProjectChatInputSchema.parse(input),
       ),
     ),
-  getConversationHistory: async (input) =>
-    desktopConversationHistoryResultSchema.parse(
+  createSession: async (input) =>
+    desktopSessionCreateResultSchema.parse(
       await ipcRenderer.invoke(
-        desktopChannels.getConversationHistory,
-        getDesktopConversationHistoryInputSchema.parse(input),
+        desktopChannels.createSession,
+        desktopProjectChatInputSchema.parse(input),
+      ),
+    ),
+  getSessionHistory: async (input) =>
+    desktopSessionHistoryResultSchema.parse(
+      await ipcRenderer.invoke(
+        desktopChannels.getSessionHistory,
+        desktopSessionInputSchema.parse(input),
+      ),
+    ),
+  renameSession: async (input) =>
+    desktopSessionActionResultSchema.parse(
+      await ipcRenderer.invoke(
+        desktopChannels.renameSession,
+        renameDesktopSessionInputSchema.parse(input),
+      ),
+    ),
+  compactSession: async (input) =>
+    desktopSessionActionResultSchema.parse(
+      await ipcRenderer.invoke(
+        desktopChannels.compactSession,
+        desktopSessionOperationInputSchema.parse(input),
+      ),
+    ),
+  cancelChat: async (input) =>
+    desktopChatCancelResultSchema.parse(
+      await ipcRenderer.invoke(
+        desktopChannels.cancelChat,
+        desktopSessionOperationInputSchema.parse(input),
       ),
     ),
   sendChatMessage: async (input) =>
@@ -187,14 +215,13 @@ const desktopApi: CleoDocDesktopApi = {
       ),
     ),
   resolveToolApproval: async (input) =>
-    desktopToolApprovalResultSchema.parse(
+    desktopSessionActionResultSchema.parse(
       await ipcRenderer.invoke(
         desktopChannels.resolveToolApproval,
         resolveDesktopToolApprovalInputSchema.parse(input),
       ),
     ),
   onChatMessageEvent: (listener) => {
-    // Validate streaming chat events and return a disposer for the wrapped IPC listener.
     const handleEvent = (_event: Electron.IpcRendererEvent, rawEvent: unknown): void => {
       listener(desktopChatMessageEventSchema.parse(rawEvent));
     };

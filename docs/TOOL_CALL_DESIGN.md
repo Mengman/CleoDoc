@@ -58,7 +58,7 @@ ProjectRuntime 只拥有项目与任务生命周期。工具通过 runtime.start
 
 ApplicationApprovals 由应用组合根创建一次并注入各项目工具；每个项目另有独立 Runtime。程序重新启动时创建新实例，不从文件、数据库或 Session 恢复缓存。M4/M5 接入正式宿主和 UI 时应继续保持这个实例生命周期。
 
-每个询问都生成独立 requestId，并携带 projectId、sessionId、toolCallId、toolName 和 message。等待响应项目关闭与原生取消；不依赖 UI 一定回应。取消后迟到的批准不会执行操作或进入缓存，也不会批准新请求。
+授权端每个询问都生成独立 requestId，并携带 projectId、sessionId、toolCallId、toolName 和 message。M5 IPC 将它明确命名为 approvalId，与外层生成命令的 requestId 区分。等待响应项目关闭与原生取消；不依赖 UI 一定回应。取消后迟到的批准不会执行操作或进入缓存，也不会批准新请求。
 
 ## 5. 文件保存与取消
 
@@ -76,4 +76,4 @@ DocumentService.save 的 options 可指定 overwrite、expectedContentHash 与 s
 - file-tools.test.ts：读取版本、原生替换与 Diff、过期覆盖拒绝、提交前并发修改、遍历/绝对路径/符号链接、审批期间重定向、提交后取消、TXT 只读、UTF-8 校验与错误脱敏。
 - material-tools.test.ts：实际资料导入/索引后的低风险零审批链路、RAG 与相邻片段、来源约束、参数范围及显式工具白名单。
 
-没有为函数拆分或类型调整单独添加单元测试。实际界面三选一、真实供应商闭环和 Web 能力分别留在 M5、M4、M6 验收。
+没有为函数拆分或类型调整单独添加单元测试。M5 已接入实际界面三选一与取消，见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。真实供应商/GGUF 仍待验收；Web 能力属于 M6。

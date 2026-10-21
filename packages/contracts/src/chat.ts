@@ -1,8 +1,14 @@
-import type { ModelUsage } from "./model.js";
+export interface ModelUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  totalTokens?: number;
+}
 
 export interface SessionSummary {
   readonly id: string;
   readonly title: string | null;
+  readonly firstMessage?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly messageCount: number;

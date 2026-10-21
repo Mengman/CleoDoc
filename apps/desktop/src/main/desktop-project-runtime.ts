@@ -11,6 +11,7 @@ import { createMaterialCapabilities } from "../../../../packages/material/src/in
 import type { MaterialServiceOptions } from "../../../../packages/material/src/material-types.js";
 import {
   type ProjectRuntime,
+  type ChatService,
   ProjectService,
   type MaterialImportWithIndexResult,
   type ProjectTask,
@@ -30,6 +31,7 @@ export type DesktopProjectTask<T> = ProjectTask<T>;
 export type DesktopMaterialImportTaskResult = MaterialImportWithIndexResult;
 
 interface DesktopProjectServices {
+  readonly chat?: ChatService;
   readonly documentCount: number;
   readonly watcherError?: unknown;
   close(): Promise<void>;
@@ -41,6 +43,7 @@ export interface DesktopProjectRuntimeOptions {
   readonly busyTimeoutMs: number;
   readonly appStateService?: AppStateService;
   readonly materials: MaterialServiceOptions;
+  readonly openChat?: (runtime: ProjectRuntime<ProjectDatabase>) => Promise<ChatService>;
 }
 
 export class DesktopProjectRuntime {
@@ -50,7 +53,7 @@ export class DesktopProjectRuntime {
   private manuscriptDocumentsChangedListener:
     ((event: ManuscriptDocumentsChangedEvent) => void) | undefined;
 
-  constructor(options: DesktopProjectRuntimeOptions) {
+  constructor(private readonly options: DesktopProjectRuntimeOptions) {
     // Inject technical adapters and window-state persistence into the project lifecycle.
     this.appStateService = options.appStateService ?? new AppStateService();
     this.projectService = new ProjectService({
@@ -147,23 +150,14 @@ export class DesktopProjectRuntime {
     await this.projectService.close();
   }
 
-  listConversations(): { id: string; title: string | null }[] {
-    throw chatUnavailable();
-  }
-
-  getRecentConversationHistory(_sessionId: string): {
-    conversation: { id: string; title: string | null };
-    messages: {
-      id: string;
-      role: "user" | "assistant";
-      content: string;
-      reasoningContent?: string;
-      sequence: number;
-      createdAt: string;
-    }[];
-  } {
-    void _sessionId;
-    throw chatUnavailable();
+  getChat(projectId: string): ChatService {
+    // Resolve only the exact active project so delayed IPC cannot target a replacement project.
+    const active = this.requireActiveProject();
+    if (active.project.manifest.id !== projectId)
+      throw new AppError("PROJECT_NOT_FOUND", "项目已切换或关闭，请刷新当前工作区。");
+    const chat = active.services!.chat;
+    if (chat === undefined) throw new AppError("FEATURE_UNAVAILABLE", "当前项目未装配对话服务。");
+    return chat;
   }
 
   listManuscriptDocuments() {
@@ -253,7 +247,9 @@ export class DesktopProjectRuntime {
     // 3. Return host resource cleanup, releasing subscriptions if preparation fails.
     let unsubscribeImports = (): void => undefined;
     let stopManuscriptWatcher = (): void => undefined;
+    let chat: ChatService | undefined;
     try {
+      chat = await this.options.openChat?.(runtime);
       const [documents, paths] = await Promise.all([
         runtime.documents.list(),
         runtime.documents.listReadableDocumentPaths(),
@@ -285,15 +281,22 @@ export class DesktopProjectRuntime {
       }
       return {
         documentCount: documents.length,
+        chat,
         ...(watcherError === undefined ? {} : { watcherError }),
         async close() {
-          unsubscribeImports();
-          stopManuscriptWatcher();
+          // Release native sessions even if watcher cleanup fails.
+          try {
+            unsubscribeImports();
+            stopManuscriptWatcher();
+          } finally {
+            await chat?.close();
+          }
         },
       };
     } catch (error) {
       unsubscribeImports();
       stopManuscriptWatcher();
+      await chat?.close();
       throw error;
     }
   }
@@ -309,11 +312,4 @@ export class DesktopProjectRuntime {
 export function toDesktopOperationError(error: unknown): { code: string; message: string } {
   const appError = asAppError(error);
   return { code: appError.code, message: appError.message };
-}
-
-function chatUnavailable(): AppError {
-  return new AppError(
-    "FEATURE_UNAVAILABLE",
-    "聊天存储已切换为 pi Session，Desktop 聊天入口将在 M5 接入。",
-  );
 }

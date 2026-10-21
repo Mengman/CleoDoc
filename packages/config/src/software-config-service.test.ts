@@ -80,10 +80,10 @@ llm:
   selectedProvider: missing-provider
   timeouts:
     connectionMs: 90000
-context:
-  softCompactionRatio: invalid
-debug:
-  enabled: true
+agent:
+  maxToolRounds: invalid
+  compaction:
+    enabled: false
 rag:
   languageDetection:
     minBlockUnits: 80
@@ -102,15 +102,15 @@ unknownSetting: true
 
     expect(result.config.llm.selectedProvider).toBe("missing-provider");
     expect(result.config.llm.timeouts.connectionMs).toBe(90_000);
-    expect(result.config.context.softCompactionRatio).toBe(0.75);
-    expect(result.config.debug.enabled).toBe(true);
+    expect(result.config.agent.maxToolRounds).toBe(8);
+    expect(result.config.agent.compaction.enabled).toBe(false);
     expect(result.config.rag.languageDetection.minBlockUnits).toBe(80);
     expect(result.config.rag.embedding.worker.chunkBatchSize).toBe(8);
     expect(result.config.gpuAcceleration).toBe(false);
     expect(result.config.rag.embedding.models.zh.maxInputTokens).toBe(512);
     expect(result.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining([
-        "context.softCompactionRatio",
+        "agent.maxToolRounds",
         "llm.selectedProvider",
         "rag.embedding.models",
         "unknownSetting",
@@ -118,15 +118,12 @@ unknownSetting: true
     );
   });
 
-  it("repairs invalid relationships after applying otherwise valid leaves", async () => {
-    // Verify repairs invalid relationships after applying otherwise valid leaves.
+  it("falls invalid native compaction settings back to packaged defaults", async () => {
+    // Verify falls invalid native compaction settings back to packaged defaults.
     const home = await createHome();
     await writeFile(
       path.join(home, "config.yaml"),
-      `context:
-  softCompactionRatio: 0.95
-  hardCompactionRatio: 0.9
-agent:
+      `agent:
   compaction:
     reserveTokens: -1
 `,
@@ -135,8 +132,6 @@ agent:
 
     const result = await createService(home).load();
 
-    expect(result.config.context.softCompactionRatio).toBe(0.75);
-    expect(result.config.context.hardCompactionRatio).toBe(0.9);
     expect(result.config.agent.compaction.reserveTokens).toBe(16384);
   });
 

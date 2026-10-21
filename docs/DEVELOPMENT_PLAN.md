@@ -8,11 +8,11 @@
 
 **状态：原后续开发计划暂停。** 自 2026-10-20 起，暂不继续下文 v0.3 剩余任务、v0.4 和后续候选能力，优先讨论以 pi Agent 框架替代自研 Agent Loop、工具执行和上下文压缩等通用机制，让 CleoDoc 集中维护文档处理、UI 与本地 RAG。
 
-当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进改造；M0～M3 已提交，M3 提交为 `eebbae4`；M4 服务层已实现、待用户检查，真实模型验收尚未执行；旧 SQL 对话和执行链已移除，Desktop 聊天等待 M5 接入。
+当前已完成[技术架构基线](./TECHNICAL_ARCHITECTURE.md)梳理，目标架构与工具授权流程已通过用户审核。统一按[pi Agent 迁移设计](./PI_AGENT_MIGRATION_DESIGN.md)推进改造；M0～M5 已提交，M4 提交为 `ac831fa`；M5 Desktop 接入与旧实现清理待用户检查，真实模型/GGUF 验收尚未执行；旧 SQL 对话和执行链已移除。
 
 当前已确认使用 pi-coding-agent SDK 承接 Session、JSONL、上下文压缩与模型接入，复用其底层 Agent Loop 和工具执行；不兼容旧项目，不建设旧数据转换、双写或旧项目升级路径。本次数据库直接重构，抛弃所有遗留数据库数据，删除历史 Schema 升级链路，不编写迁移、转换或回填逻辑。新项目格式为 v2、数据库基线为 v1；M2 已删除旧 SQL 会话和升级链路，字段见数据库与项目存储设计。
 
-**后续废弃 CLI。** 本次迁移和后续新功能仅面向 Desktop，不要求 CLI/TUI 接入、新功能双端一致、终端审批或 CLI 发行验收。现有 CLI 状态保留为历史基线；现有非聊天命令暂留，聊天/TUI 已停用；剩余入口与打包清理在 M7 完成。
+**CLI 已移除。** 本次迁移和后续新功能仅面向 Desktop。按用户对审计清单的批准，CLI、model-providers、旧预算/日志及关联配置已提前清理；旧 CLI 内容只作为历史实施记录，不再提供命令或发行入口。M7 仍负责最终安装包与验收收尾。
 
 下文保留已完成状态和原版本范围，供后续重新排期使用；其中“需要实现”和依赖顺序不再表示当前继续执行的授权。迁移按以下阶段推进；正式发布版本号与原计划恢复时机另行排期。
 
@@ -23,17 +23,17 @@
 | 阶段     | 交付内容                                                                                                                      | 当前状态                                                                     |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | 架构审核 | 六边形、project 业务切片、集中 agent-tools、事件状态归属                                                                      | 已通过。                                                                     |
-| 技术细化 | 模块依赖、端口、数据归属、改造顺序、验收门                                                                                    | 已按里程碑逐步实施；剩余能力见 M4～M7。                                      |
+| 技术细化 | 模块依赖、端口、数据归属、改造顺序、验收门                                                                                    | 已按里程碑逐步实施；剩余能力见 M5～M7。                                      |
 | M0       | 锁定 pi 制品，SDK/JSONL/权限与 Electron 最小验证                                                                              | 已提交 `3fbcc28`；用户已授权继续 M1，结果见第 0.4 节。                       |
 | M1       | filesystem 抽取、material 统一命名、project 用例与 Runtime 生命周期                                                           | 已提交 `c963398`；用户已授权进入 M2，交付见第 0.5 节。                       |
 | M2       | 数据库直接重构、删除历史升级链路、原生 pi Session 与元数据、指令存储、项目独占写入；删除独立 Conversation 层与 ModelCall 审计 | 已提交 `30b8e48`；`npm run test:m2` 验证新存储，生产对话接入等待 M4/M5。     |
 | M3       | 集中工具、单次授权对象保存 args、无参 getAuthKey()、消息模板、公共目录检查与三种决定                                          | 已提交 `eebbae4`；`npm run test:m3` 验证集中工具与授权，正式 UI 在 M5 接入。 |
-| M4       | pi Session、模型配置、主笔上下文、同 Session 压缩与完整历史投影，删除旧 Session 分段语义                                      | 已实现、待检查；`npm run test:m4`，真实供应商/GGUF 待验收。                  |
-| M5       | Desktop 接线、事件投影、操作类型/对象/范围及三选一审批、完整项目生命周期                                                      | 待开始；可见 UI 范围在实施前明确。                                           |
+| M4       | pi Session、模型配置、主笔上下文、同 Session 压缩与完整历史投影，删除旧 Session 分段语义                                      | 已提交 `ac831fa`；`npm run test:m4`，真实供应商/GGUF 待验收。                  |
+| M5       | Desktop 接线、事件投影、操作类型/对象/范围及三选一审批、完整项目生命周期                                                      | 已实现、待检查；`npm run test:m5` 与真实 Electron 窗口验证。                                           |
 | M6       | Web 获取/搜索、服务选择；验证普通搜索/公开浏览零审批及真实升级动作的边界                                                      | 待开始；服务尚未选择。                                                       |
-| M7       | 删除旧机制、model-providers 与 CLI，安装包验收                                                                                | 待开始。                                                                     |
+| M7       | 删除旧机制、model-providers 与 CLI，安装包验收                                                                                | 代码清理已按批准提前完成；安装包与最终验收待执行。 |
 
-M0～M3 已提交；M4 服务层已实现、待检查。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。Web 未落实时如需缩减交付范围，应明确调整计划，不能直接勾选完成。
+M0～M5 已提交；M5 待用户检查。M5 依赖 M2～M4，M7 的最终完成依赖全部阶段验收。Web 未落实时如需缩减交付范围，应明确调整计划，不能直接勾选完成。
 
 ### 0.2 里程碑交付与检查方式
 
@@ -75,7 +75,7 @@ M0～M4 先通过可重复运行的开发验证入口检查 SDK、业务和数�
 
 #### M4：主笔对话完整运行在 pi 上
 
-状态：服务层已实现、待用户检查；专项入口 `npm run test:m4`，真实模型入口 `npm run validate:m4`。Desktop 仍在 M5 接入。
+状态：已提交 `ac831fa`；专项入口 `npm run test:m4`，真实模型入口 `npm run validate:m4`。Desktop 已在 M5 接入，真实模型验收仍未执行。
 
 - **交付**：agent 的 pi 适配、project 的 Session 用例、模型与凭据接入、主笔指令、原生压缩及完整历史投影。
 - **检查**：使用配置中明确选择的真实模型，完成“读取资料 → RAG 查询 → 生成正文 → 授权写入”；多次压缩后继续对话，退出重开查看完整历史；再检查取消、模型不可用和凭据错误。
@@ -84,7 +84,9 @@ M0～M4 先通过可重复运行的开发验证入口检查 SDK、业务和数�
 
 #### M5：Desktop 完成核心闭环切换
 
-- **交付**：现有桌面界面接入统一业务用例；Session 列表与历史、流式消息、三选一授权及项目生命周期接线。必要 UI 调整在实施前明确范围。
+状态：已实现、待用户检查。设计与检查入口见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。
+
+- **交付**：现有桌面界面接入统一业务用例；Session 列表与历史、流式消息、三选一授权及项目生命周期接线。本次 UI 增加标题编辑、压缩、停止、后台状态和完整授权消息，保留现有布局。
 - **检查**：从 Desktop 新建项目、导入资料、对话、检索、授权写文件，退出重开继续。生成和审批中分别取消、切换/关闭项目，确认旧事件与批准不影响当前项目；资料导入保持已有关闭护栏。
 - **通过标准**：用户无需开发验证入口即可完成核心闭环；流式文本和最终结果一致，保存成功不能误报失败；桌面业务不再依赖旧 Agent 链路。
 - **依赖**：M1～M4。这是第一份可完整人工试用的新架构 Desktop 成果。
@@ -175,7 +177,7 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 - 数据库直接建立 v1，只有 database_meta 与资料索引；旧对话、压缩、模型审计、指令历史 Repository 和历史 migration 已删除。项目清单迁至 .cleo/project.json，format=cleodoc-project、schemaVersion=2。
 - ProjectService 通过注入取得跨进程独占锁，关闭所有任务/宿主/数据库后最后释放；旧项目不改写，缺库先核验事实再建库，坏库只在显式恢复时保留原件后重建。
 - 指令为安装 system.md、用户自选完整替代文件、单份项目 INSTRUCTIONS.md；不建历史与数据库副本。原生 SessionManager 负责持久化，校验、隔离、移动恢复与文件同步已接入；M4 调整为 PiSessions 直接使用，删除中间存储管理层。
-- 为删除 SQL 依赖，旧 Loop/压缩/Tool Runtime 及对应旧语义测试在本阶段一并移除；M3 建设 pi 工具，M4 组装生产运行，M5 接回 Desktop。现有 Desktop 布局不变，旧聊天入口明确返回 FEATURE_UNAVAILABLE；CLI 聊天停用，不新增 CLI 能力。model-providers 暂供现有模型设置使用，M4/M7 替换清理。
+- 为删除 SQL 依赖，旧 Loop/压缩/Tool Runtime 及对应旧语义测试在本阶段一并移除；M3 建设 pi 工具，M4 组装生产运行，M5 接回 Desktop。M2 时旧聊天入口返回 FEATURE_UNAVAILABLE；M5 已恢复 Desktop 原生聊天。CLI 聊天停用，不新增 CLI 能力；M5 已替换设置页的 model-providers 依赖，剩余旧 CLI 在 M7 清理。
 - 验证：`npm run test:m2` 覆盖 20 个专项用例；全量 49 个文件、202 个测试通过。format:check、lint、typecheck、Core 构建、Desktop 构建与现有 Electron/pi 六项验证均通过。AGENTS.md 未改动。
 - 检查入口与边界见数据库设计末节。专项测试使用真实 SDK 与 SQLite、fake 模型，不代替真实供应商、安装版或断电验收。
 
@@ -188,7 +190,7 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 - 验证：29 个 M3 专项用例通过；全量 52 个文件、231 个测试通过。format:check、lint、typecheck、Core 构建和 Desktop 构建通过；AGENTS.md 未改动。
 - 工具接入清单、源码关系与验收入口见 [工具接入与授权](./TOOL_CALL_DESIGN.md)。专项验证采用真实 SDK/SQLite 与 fake 模型，不新增 Desktop 可见 UI，不提前接入真实模型或 Web。
 
-### M4 实施记录（待检查）
+### M4 实施记录（已提交 ac831fa）
 
 - project 的 ChatService 集中 Session 业务；agent 的 PiSessions、createConfiguredAgentSession 和 pi-model 接入原生运行、明确模型与内存凭据。新的对话链路不调用旧 Provider 或 SQL 消息存储。
 - PiSessions 直接使用原生 SessionManager，删除 SessionStore，文件校验独立为函数。一个 Map 缓存原生 manager/agent 和每条 Session 的运行状态；跨 Session 并行，同一 Session 操作互斥。环境更新使用原生接口，复用实例；项目关闭和闲置回收释放空闲对象，空白 Session 不落盘。
@@ -199,6 +201,31 @@ ProjectService 采用候选项目准备成功后再替换的切换顺序；独�
 - 重写阶段验证：M4 专项覆盖 35 个用例，全量 55 个文件、262 个测试通过；format:check、lint、typecheck、Core 构建、Desktop 构建通过。真实模型入口在缺少凭据时按预期拒绝，未发起远程请求。AGENTS.md 未改动。
 - 后续精简：流适配改为 sanitizePiStreamErrors，仅脱敏错误并保留部分输出；请求超时、输出限制和取消复用原生能力。25 个对话相关回归通过，涵盖首次/复用实例的请求超时、原生输出上限、错误正文保留、取消和压缩；格式、lint、类型检查及 Core/Desktop 构建通过。
 - 代码位置、注册流程、故障语义和验收步骤见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
+
+### M5 实施记录（待检查）
+
+- Desktop 生产入口装配 PiSessions 与项目 ChatService，随 ProjectService 生命周期打开/关闭；删除聊天和设置页对旧 ProviderService 的依赖，不新增平行业务服务。
+- Typed IPC 与 Renderer 全面使用 Session，命令和事件按项目、Session、requestId 隔离，独立 approvalId 接回三种决定。取消、关闭和迟到事件不会批准其他请求。
+- 每 Session 保存草稿和运行视图；允许 A/B 并行、分别停止；设置导航保留工作区。原生 firstMessage 用于未命名预览，完整历史包含工具证据和压缩条目，重开仍可查看。
+- 现有布局增加改名、压缩、停止、进度与完整授权消息；文件工具结束后重新读取打开的正文。模型设置改为明确目录选择，安全凭据只供匹配 Provider。
+- 修复审批取消时原生凭据准备的错误覆盖取消结果；同文件写队列按提交顺序登记目标，不降低版本与路径检查，不阻塞其他文件。
+- 验证入口为 `npm run test:m5` 与 `npm run validate:m5:electron`。后者通过真实隐藏 Electron 窗口点击完整链路并输出截图/报告；自动推理均为 fake。真实供应商/GGUF 与安装版仍待人工验收，Web 工具留在 M6。
+- 验证结果：全量 57 个文件、272 个测试通过；format:check、lint、typecheck、Core/Desktop 构建通过；真实隐藏 Electron 窗口的 10 项检查通过，报告和截图保存在 `.npm-cache/desktop-m5/`。
+- 具体结构和边界见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。AGENTS.md 未改动。
+
+### M5 后首次扫描（清理前记录）
+
+- 已删除无生产调用的 ChatInputController、对应测试与导出；不移动到 Desktop 形成重复状态管理。
+- 仓库扫描发现旧上下文预算、LLM 调试事件与日志、未使用的 CLI/测试辅助函数，以及单份项目指令方案遗留的版本类型。当时其余项仅报告，后续已按用户批准整体清理。
+- CLI、旧 Provider 和关联配置随后已按用户批准提前清理；动态 Worker、pi 验证入口与 UI 基础组件保留，M7 继续负责安装包与最终验收。
+- 删除后验证：56 个测试文件、271 个测试全部通过；format:check、lint、typecheck、Core/Desktop 构建通过。AGENTS.md 未改动。
+
+### 审计清单清理（待检查）
+
+- 按用户批准删除审计列出的无用途代码，连同旧 CLI、model-providers、发行脚本与工作流、根 bin/npm 命令一起清理。
+- 删除 context 预算、streamIdleMs 和旧日志 debug.enabled 的默认值、Schema、覆盖入口和修复逻辑；配置测试保留当前有效行为。只保留新 Session 历史使用的 ModelUsage，归入 chat 契约；CLI 退出码映射随入口删除。
+- 保留动态 Embedding Worker、pi 验证脚本与 UI 基础组件，不新增替代框架或兼容层。README、软件配置和架构已同步。安装包、真实模型/GGUF 和 Web 验收未因此标记完成。
+- 清理后验证：全量 50 个文件、252 个测试通过；format:check、lint、typecheck、Core/Desktop 构建通过；M5 真实隐藏 Electron 窗口的 10 项检查通过（fake 推理）。AGENTS.md 未改动。
 
 ## 1. 版本策略
 

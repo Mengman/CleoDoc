@@ -23,6 +23,7 @@ export interface SaveDocumentOptions {
 
 export class DocumentService {
   private readonly writeTails = new Map<string, Promise<void>>();
+  private registrationTail: Promise<void> = Promise.resolve();
   constructor(private readonly projectRoot: string) {}
 
   async list(): Promise<DocumentSummary[]> {
@@ -168,24 +169,35 @@ export class DocumentService {
 
   private async enqueueWrite<T>(relativePath: string, operation: () => Promise<T>): Promise<T> {
     // Serialize one canonical target while allowing unrelated document writes to proceed.
-    // 1. Resolve aliases and platform casing through the shared manuscript boundary.
-    // 2. Queue this mutation behind only the same target's pending writes.
+    // 1. Register canonical targets in submission order so path resolution cannot reorder writes.
+    // 2. Queue mutations only behind the same target, allowing other files to proceed.
     // 3. Release the queue entry after success or failure without weakening revision checks.
-    const target = await this.resolvePath(relativePath, "write");
-    const canonical = await realpath(target.absolutePath).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return target.absolutePath;
-      throw new AppError("IO_ERROR", "无法确认正文文件路径。", { cause: error });
+    const registration = this.registrationTail.then(async () => {
+      // Resolve and register in submission order, without waiting for the actual file mutation.
+      const target = await this.resolvePath(relativePath, "write");
+      const canonical = await realpath(target.absolutePath).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return target.absolutePath;
+          throw new AppError("IO_ERROR", "无法确认正文文件路径。", { cause: error });
+        },
+      );
+      const key =
+        process.platform === "win32" || process.platform === "darwin"
+          ? canonical.normalize("NFC").toLowerCase()
+          : canonical;
+      const pending = (this.writeTails.get(key) ?? Promise.resolve()).then(operation);
+      const tail = pending.then(
+        () => undefined,
+        () => undefined,
+      );
+      this.writeTails.set(key, tail);
+      return { key, pending, tail };
     });
-    const key =
-      process.platform === "win32" || process.platform === "darwin"
-        ? canonical.normalize("NFC").toLowerCase()
-        : canonical;
-    const pending = (this.writeTails.get(key) ?? Promise.resolve()).then(operation);
-    const tail = pending.then(
+    this.registrationTail = registration.then(
       () => undefined,
       () => undefined,
     );
-    this.writeTails.set(key, tail);
+    const { key, pending, tail } = await registration;
     try {
       return await pending;
     } finally {
@@ -311,7 +323,6 @@ async function collectPortableDocumentPaths(
   directory: string,
   supportedExtensions: ReadonlySet<string>,
 ): Promise<string[]> {
-  // Collect supported paths under one manuscript directory without reading file contents.
   const files = await collectDocumentFiles(manuscriptRoot, directory, supportedExtensions);
   return files
     .map((filePath) => `manuscript/${toPortablePath(path.relative(manuscriptRoot, filePath))}`)

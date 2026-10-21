@@ -45,16 +45,15 @@ CleoDoc 把“配置”和“运行状态”分开保存：
 发行默认 YAML → 用户 YAML 的有效字段覆盖 → 完整 Schema 校验 → 初始化进程级只读配置快照
 ```
 
-- 默认 YAML 缺失或无效属于软件安装错误，启动相关命令时返回 `CONFIG_ERROR`。
+- 默认 YAML 缺失或无效属于软件安装错误，应用初始化时返回 `CONFIG_ERROR`。
 - 用户 YAML 不存在时创建只含 Schema 版本的最小文件，并使用默认配置；不复制全部默认值，避免阻止后续软件默认值正常升级。
 - 用户 YAML 整体无法解析时返回 CONFIG_ERROR，不替换模型或系统指令选择。
 - 用户配置按叶子字段校验；LLM 或系统指令设置类型/取值错误时失败。其他可选字段错误只回退该项，不影响其他有效项。不存在的 Provider/模型 ID 保留并报告，运行时失败。
 - 未支持的配置项被忽略并显示警告，防止拼写错误静默生效。
-- `softCompactionRatio < hardCompactionRatio` 等跨字段关系不成立时，相关字段一起回退到默认值。
 
-应用启动层只加载一次 YAML，并通过 `initializeSoftwareConfig()` 发布进程级配置快照。CLI 命令和 CleoDoc 组合模块在需要配置时直接调用 `getSoftwareConfig()`，不再把完整 `SoftwareConfig` 作为参数逐层传递。配置不会自动热更新；只有再次显式初始化才会替换当前快照。
+应用启动层只加载一次 YAML，并通过 `initializeSoftwareConfig()` 发布进程级配置快照。Desktop Main 组合模块在需要配置时直接调用 `getSoftwareConfig()`，不再把完整 `SoftwareConfig` 作为参数逐层传递。配置不会自动热更新；只有再次显式初始化才会替换当前快照。
 
-这个全局入口只属于 CleoDoc 应用配置，不应成为所有领域包的隐式依赖。Project、Database、RAG、Document Ingestion、Agent 和具体 Provider 适配器不自行读取 YAML。`packages/model-providers` 中的 `ProviderService` 作为 Provider 配置和运行时的统一应用服务，可以消费进程级配置快照；它向 CLI、Desktop 暴露当前 Provider/模型信息和配置修改，向 `ChatService` 暴露当前执行快照及其 `send` 边界，不暴露具体 Provider 实例和密钥。
+这个全局入口只属于 CleoDoc 应用配置，不应成为所有领域包的隐式依赖。Project、Database、RAG、Document Ingestion、Agent 和具体 Provider 适配器不自行读取 YAML。Desktop Main 显式把当前配置、系统指令和安全凭据回调注入 PiSessions；project 与具体运行适配器通过端口接收它们。旧 model-providers 与 CLI 已移除。
 
 ## 3. 当前默认配置
 
@@ -81,15 +80,7 @@ llm:
           reasoningEfforts: [low, medium, high]
   timeouts:
     connectionMs: 60000
-    streamIdleMs: 120000
     overallMs: 1200000
-
-context:
-  nextUserInputReserveTokens: 32768
-  nextUserInputReserveRatio: 0.05
-  safetyMarginRatio: 0.05
-  softCompactionRatio: 0.75
-  hardCompactionRatio: 0.9
 
 agent:
   maxToolRounds: 8
@@ -140,25 +131,22 @@ debug:
 
 顶层 `gpuAcceleration` 是用户可覆盖的 CleoDoc 全局 GPU 加速开关。启用后，所有支持 GPU 的功能都应消费这个统一开关，不能在 RAG、Embedding 或其他子系统中再定义同义配置。当前完整 Embedding Runtime 与 `vocabOnly` Tokenizer 会向 `node-llama-cpp` 传入 `gpu: "auto"` 和 `gpuLayers: "auto"`，由运行库按当前平台、可用预编译绑定和硬件自动选择。关闭时保持 CPU Baseline；Apple Silicon 仍加载发行包可用的 Metal 绑定，但以 `gpuLayers: 0` 禁止模型层卸载。
 
-`llm.providers`、LLM 模型能力表和 `rag.embedding.models` 由 CleoDoc 适配和发行，不要求普通用户维护。Provider 正式适配模块完成前，Desktop 只允许覆盖 `llm.providers.openai-compatible.baseUrl`，并固定选择发行目录中的 `deepseek-v4-flash`，不得通过用户 YAML 改写其他 Provider 字段或模型能力。Embedding 模型条目保存模型身份、发行资源相对路径、最大输入 Token 和 Query 指令；不保存线程或 llama.cpp Token Batch 等模型运行参数。`rag.embedding.worker.chunkBatchSize` 只控制主线程与 Worker 之间每次投递和回传的 Chunk 数，默认 `16`，不表示多输入模型 Batch。资料切片硬上限直接使用主语言模型的 `maxInputTokens`，用户只可调整 `rag.chunking.splitSearchWindowRatio`。`rag.languageDetection.minBlockUnits` 是可由用户覆盖的资料语言检测下限，按“汉字字符数 + 英文单词数”计算，默认 `50`。`rag.retrieval` 保存召回候选数、RRF 常数、证据字符预算和单一来源占比。其他公开用户配置继续允许覆盖全局 GPU 加速、超时、上下文策略、Agent、检索、语言检测、Worker 任务批次、切片比例、资料大小、数据库等待和 Debug 等参数。
+`llm.providers`、LLM 模型能力表和 `rag.embedding.models` 由 CleoDoc 适配和发行，不要求普通用户维护。Provider 正式适配模块完成前，Desktop 允许覆盖 `llm.providers.openai-compatible.baseUrl`，并从发行目录选择明确的模型，不得通过用户 YAML 改写其他 Provider 字段或模型能力。Embedding 模型条目保存模型身份、发行资源相对路径、最大输入 Token 和 Query 指令；不保存线程或 llama.cpp Token Batch 等模型运行参数。`rag.embedding.worker.chunkBatchSize` 只控制主线程与 Worker 之间每次投递和回传的 Chunk 数，默认 `16`，不表示多输入模型 Batch。资料切片硬上限直接使用主语言模型的 `maxInputTokens`，用户只可调整 `rag.chunking.splitSearchWindowRatio`。`rag.languageDetection.minBlockUnits` 是可由用户覆盖的资料语言检测下限，按“汉字字符数 + 英文单词数”计算，默认 `50`。`rag.retrieval` 保存召回候选数、RRF 常数、证据字符预算和单一来源占比。其他公开用户配置继续允许覆盖全局 GPU 加速、超时、原生压缩、Agent、检索、语言检测、Worker 任务批次、切片比例、资料大小和数据库等待等参数。
 
 ## 4. Provider、模型与密钥
 
-- `ProviderService` 是 CLI 和 Desktop 的统一 Provider 入口：读取和修改当前 Provider、模型及模型参数，并通过一次操作内不可变的执行快照向 `ChatService` 提供流式模型调用。Conversation 和压缩任务不保存当前选择。
-- 具体 Provider 和 API Key 仅在 `ProviderService` 内部组合；同一有效配置复用同一 Provider 实例，配置或密钥修改后使缓存失效。
+- Desktop 设置直接通过配置服务读取和保存选定模型及接口地址；PiSessions 在下一次操作前读取明确快照，并更新原生模型、资源和内存凭据。
+- 不为配置变更另建 Session；运行中的操作继续使用开始时的配置，JSONL 记录模型实际输出。
 - `contextWindowTokens` 和 `maxOutputTokens` 属于准确的 Provider + Model 能力条目，不是公共模型参数。
-- CLI 的 `--context-window-tokens`、`--max-output-tokens` 及对应环境变量只用于未知模型调试和临时覆盖，不是普通用户的常规配置方式。
-- CLI 继续从 `CLEODOC_API_KEY` 读取 API Key；Desktop 将 API Key 交给 Electron Main，通过 `safeStorage` 使用 Windows DPAPI、macOS Keychain 或 Linux 系统密钥服务保护后持久化。
+- Desktop 将 API Key 交给 Electron Main，通过 `safeStorage` 使用 Windows DPAPI、macOS Keychain 或 Linux 系统密钥服务保护后持久化。
 - 加密结果保存在 CleoDoc 用户配置目录的独立凭据文件中，不进入软件 YAML、项目、数据库、日志或 Git。Renderer 只能读取“已配置”状态和密钥字符长度，用等长掩码表达保存状态，不能读取密钥内容。
 - Linux 选中 `basic_text` 或系统安全凭据能力不可用时，Desktop 必须拒绝持久化 API Key，不得自动退化为明文保护。
-- 当前 Desktop 调试入口固定为 `openai-compatible` 和 `deepseek-v4-flash`；Base URL 由用户填写并写入用户 YAML。CLI 的 Base URL 仍可由参数或现有环境变量临时覆盖。
-- 当前统一模型参数包括 `reasoningEnabled` 和 `reasoningEffort`；`ProviderService` 在切换模型或修改参数时依据模型能力表校验。Temperature、单次生成 `maxTokens` 等业务请求参数暂不进入用户模型配置。
+- 当前 Desktop 设置支持 `openai-compatible`，模型来自发行目录；默认目录只有 `deepseek-v4-flash`。Base URL 由用户填写并写入用户 YAML，未知模型和其他 Provider 明确失败。
+- 当前统一模型参数包括 `reasoningEnabled` 和 `reasoningEffort`；pi 适配器在下一次操作前依据明确的模型能力表校验。Temperature、单次生成 `maxTokens` 等业务请求参数暂不进入用户模型配置。
 - Provider 适配层不得根据模型名称猜测上下文窗口，也不得静默切换 Provider 或模型。
 
 ## 5. 暂不配置的内容
 
-- 当前字符 Token Estimator 是兼容兜底，将在接入 Provider/模型 Tokenizer 后废弃，因此不进入配置文件。
-- `nextUserInputReserveTokens` 当前仍保留固定上限，并与 `nextUserInputReserveRatio` 共同计算。后续改为完全按照 `contextWindowTokens` 比例计算时，应删除固定值并同步更新 Session 压缩设计。
 - 项目级配置尚未实现。资料切片属于 CleoDoc 的系统级 Baseline，不放进项目配置；有效切片配置仍必须参与索引版本判断。
 
 ## M2 系统指令选择
@@ -169,6 +157,12 @@ debug:
 
 ## M4 pi 接入
 
-agent.compaction 直接使用 pi 原生 enabled、reserveTokens、keepRecentTokens；旧分段摘要字段已删除。context 字段暂供旧 UI/CLI，新的 pi 运行链路不读取，待 M7 清理。选中的 Provider 或模型不存在时保留原选择并报告，不替换成默认模型；运行入口明确失败。凭据继续由安全存储提供，仅注入 ModelRuntime 的内存凭据，不另存 pi 配置。详见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
+agent.compaction 直接使用 pi 原生 enabled、reserveTokens、keepRecentTokens；旧分段摘要字段已删除。旧 context 预算字段和估算器已删除。选中的 Provider 或模型不存在时保留原选择并报告，不替换成默认模型；运行入口明确失败。凭据继续由安全存储提供，仅注入 ModelRuntime 的内存凭据，不另存 pi 配置。详见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
 
-新的 pi 链路将 connectionMs 映射到原生 retry.provider.timeoutMs，不再另建连接计时器；overallMs 仍限制整轮操作。streamIdleMs 仅供旧 Provider 使用，新链路尚未接入独立响应体空闲检测。输出 Token 和取消使用 pi 原生能力，流适配仅处理错误脱敏。
+新的 pi 链路将 connectionMs 映射到原生 retry.provider.timeoutMs，不再另建连接计时器；overallMs 仍限制整轮操作。旧 streamIdleMs 字段已删除；当前不另建响应体空闲计时器。输出 Token 和取消使用 pi 原生能力，流适配仅处理错误脱敏。
+
+## M5 Desktop 接入
+
+模型设置不再调用旧 ProviderService；向 Renderer 提供已配置模型目录和明确选中值，不返回已存密钥。凭据按 Provider 身份读取，不把 OpenAI-compatible 密钥交给其他 Provider。设置页导航保留 Session 工作区，更新在下一次操作前生效。生产装配与验收见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。
+
+旧 CLI 日志移除后，未被运行时消费的 debug.enabled 同步删除，不保留无效开关。

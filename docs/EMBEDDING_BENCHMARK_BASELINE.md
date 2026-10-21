@@ -2,7 +2,9 @@
 
 本文记录 CleoDoc v0.1 本地 Embedding 的可重复 Baseline。它用于发现后续模型、推理参数、SQLite Schema 或向量检索实现造成的性能回退，不作为跨设备的绝对性能承诺。
 
-## 1. 运行方式
+> 2026-10-21：旧 CLI 和 benchmark 命令已移除。下列命令仅记录当时的测量方式，不能在当前仓库执行；本地 RAG、Tokenizer 与 Embedding Worker 仍保留。
+
+## 1. 历史运行方式
 
 CPU：
 

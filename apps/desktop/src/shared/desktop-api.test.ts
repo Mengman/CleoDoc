@@ -5,11 +5,10 @@ import {
   desktopProjectStateSchema,
   desktopRuntimeInfoSchema,
   desktopLlmApiSettingsSchema,
-  desktopConversationHistoryResultSchema,
-  createDesktopConversationInputSchema,
-  desktopConversationCreateResultSchema,
+  desktopSessionHistoryResultSchema,
+  desktopProjectChatInputSchema,
   desktopChatMessageEventSchema,
-  desktopToolApprovalResultSchema,
+  desktopSessionActionResultSchema,
   manuscriptListResultSchema,
   manuscriptDocumentsChangedEventSchema,
   manuscriptPathSchema,
@@ -111,6 +110,10 @@ describe("desktopProjectStateSchema", () => {
 });
 
 describe("desktop manuscript document schemas", () => {
+  // Keep manuscript IPC restricted to portable read-only document views.
+  // 1. Accept paths and content needed by the document workspace.
+  // 2. Preserve Unicode names and validate manuscript events.
+  // 3. Refuse absolute paths, traversal and unexpected private fields.
   it("exposes only portable read-only manuscript data", () => {
     // Verify the complete renderer contract for listing and reading manuscript files.
     // 1. Accept a portable Markdown/TXT path and a flat plain-text response.
@@ -160,8 +163,15 @@ describe("desktop manuscript document schemas", () => {
 });
 
 describe("desktop material list schema", () => {
+  // Keep material transport focused on titles and explicit readable content.
+  // 1. Accept the renderer's list and read projections.
+  // 2. Validate rename and deletion results.
+  // 3. Refuse internal source, project and indexing fields.
   it("exposes material titles and read-only content without internal metadata", () => {
     // Verify the renderer can select a material by title and receive only safe reading content.
+    // 1. Parse list, content and explicit rename/removal projections.
+    // 2. Preserve the user-visible material identity and readable text.
+    // 3. Reject storage paths, project IDs and internal indexing metadata.
     expect(
       materialListResultSchema.parse({
         outcome: "success",
@@ -240,8 +250,9 @@ describe("showWindowMenuInputSchema", () => {
 });
 
 describe("saveDesktopLlmApiSettingsInputSchema", () => {
-  it("accepts only the temporary DeepSeek catalog model", () => {
-    // Verify the desktop boundary cannot select an undeclared model during the transition.
+  // Validate an explicit endpoint, model identifier and optional new credential.
+  it("accepts an explicit model identifier and rejects an empty selection", () => {
+    // Catalog availability is checked by the settings use case, while IPC validates the input shape.
     expect(
       saveDesktopLlmApiSettingsInputSchema.parse({
         baseUrl: "https://api.deepseek.com/v1",
@@ -252,19 +263,25 @@ describe("saveDesktopLlmApiSettingsInputSchema", () => {
     expect(() =>
       saveDesktopLlmApiSettingsInputSchema.parse({
         baseUrl: "https://api.deepseek.com/v1",
-        modelName: "unknown-model",
+        modelName: "  ",
       }),
     ).toThrow();
   });
 });
 
 describe("desktopLlmApiSettingsSchema", () => {
+  // Expose only the configured catalog and credential status to settings UI.
+  // 1. Accept endpoint, model and secret-length metadata.
+  // 2. Keep the actual API key outside the response contract.
   it("exposes only API key status and length", () => {
     // Verify the settings response can size its mask without returning secret content.
+    // 1. Parse safe model catalog and key-status metadata.
+    // 2. Reject a response containing the actual secret.
     expect(
       desktopLlmApiSettingsSchema.parse({
         baseUrl: "https://api.deepseek.com",
         modelName: "deepseek-v4-flash",
+        models: [{ id: "deepseek-v4-flash", displayName: "DeepSeek" }],
         apiKeyConfigured: true,
         apiKeyLength: 32,
         secureStorageAvailable: true,
@@ -274,6 +291,7 @@ describe("desktopLlmApiSettingsSchema", () => {
       desktopLlmApiSettingsSchema.parse({
         baseUrl: "https://api.deepseek.com",
         modelName: "deepseek-v4-flash",
+        models: [{ id: "deepseek-v4-flash", displayName: "DeepSeek" }],
         apiKeyConfigured: true,
         apiKeyLength: 32,
         apiKey: "sk-private",
@@ -283,163 +301,98 @@ describe("desktopLlmApiSettingsSchema", () => {
   });
 });
 
-describe("desktopConversationHistoryResultSchema", () => {
-  it("accepts visible history fields and rejects internal message identifiers", () => {
-    // Verify desktop history exposes reasoning but no session, model-call, or row identifiers.
-    const message = {
-      id: "9e564f20-70ec-4a3d-b820-54299948635d",
-      role: "assistant" as const,
-      content: "回答",
-      reasoningContent: "思考过程",
-      sequence: 8,
-      createdAt: "2026-08-13T12:00:00.000Z",
-    };
-    expect(
-      desktopConversationHistoryResultSchema.parse({
-        outcome: "success",
-        conversation: { id: "7e564f20-70ec-4a3d-b820-54299948635d", title: "章节讨论" },
-        messages: [message],
-      }),
-    ).toMatchObject({ outcome: "success", messages: [message] });
+describe("native desktop session contracts", () => {
+  // Preserve native identity and full history while keeping IPC strictly project-scoped.
+  // 1. Accept native short entry IDs, tool evidence and histories longer than twenty messages.
+  // 2. Require explicit project, session and request identities for streamed operations.
+  // 3. Distinguish command correlation from approval identity and reject legacy fields.
+  const projectId = "6e564f20-70ec-4a3d-b820-54299948635d";
+  const sessionId = "7e564f20-70ec-4a3d-b820-54299948635d";
+  const requestId = "8e564f20-70ec-4a3d-b820-54299948635d";
+  const scope = { projectId, sessionId, requestId };
+  it("accepts complete native history and rejects private transport extras", () => {
+    // A native entry ID is not a UUID and a complete branch is not limited to twenty rows.
+    const entries = Array.from({ length: 25 }, (_, index) => ({
+      type: "message",
+      id: `entry${index}`,
+      parentId: null,
+      role: "assistant",
+      text: "正文",
+      reasoning: "思考",
+      createdAt: "2026-10-21T00:00:00.000Z",
+    }));
+    expect(desktopSessionHistoryResultSchema.parse({ outcome: "success", entries })).toMatchObject({
+      entries,
+    });
     expect(() =>
-      desktopConversationHistoryResultSchema.parse({
+      desktopSessionHistoryResultSchema.parse({
         outcome: "success",
-        conversation: { id: "7e564f20-70ec-4a3d-b820-54299948635d", title: "章节讨论" },
-        messages: [{ ...message, sessionId: "private-session" }],
+        entries,
+        databasePath: "private",
       }),
     ).toThrow();
   });
-});
-
-describe("sendDesktopChatMessageInputSchema", () => {
-  it("requires an existing conversation and request correlation identifier", () => {
-    // Verify the current desktop boundary permits continuation but not conversation creation.
-    expect(
-      sendDesktopChatMessageInputSchema.parse({
-        requestId: "8e564f20-70ec-4a3d-b820-54299948635d",
-        conversationId: "7e564f20-70ec-4a3d-b820-54299948635d",
-        prompt: "继续对话",
-      }),
-    ).toMatchObject({ conversationId: "7e564f20-70ec-4a3d-b820-54299948635d" });
+  it("requires project scope before creating or continuing a session", () => {
+    // Require project identity for a native session command and retain cancellation status.
+    expect(desktopProjectChatInputSchema.parse({ projectId })).toEqual({ projectId });
+    expect(sendDesktopChatMessageInputSchema.parse({ ...scope, prompt: "继续" })).toMatchObject(
+      scope,
+    );
     expect(() =>
-      sendDesktopChatMessageInputSchema.parse({
-        requestId: "8e564f20-70ec-4a3d-b820-54299948635d",
-        prompt: "创建对话",
-      }),
+      sendDesktopChatMessageInputSchema.parse({ sessionId, requestId, prompt: "缺少项目" }),
     ).toThrow();
-  });
-});
-
-describe("createDesktopConversationInputSchema", () => {
-  it("accepts a first message and returns only its renderer-safe conversation", () => {
-    // Verify list submission cannot create a conversation with hidden project or database fields.
-    expect(createDesktopConversationInputSchema.parse({ prompt: "开始讨论" })).toEqual({
-      prompt: "开始讨论",
-    });
     expect(
-      desktopConversationCreateResultSchema.parse({
-        outcome: "success",
-        conversation: { id: "7e564f20-70ec-4a3d-b820-54299948635d", title: "开始讨论" },
-      }),
-    ).toEqual({
-      outcome: "success",
-      conversation: { id: "7e564f20-70ec-4a3d-b820-54299948635d", title: "开始讨论" },
-    });
-    expect(() => createDesktopConversationInputSchema.parse({ prompt: "  " })).toThrow();
-  });
-});
-
-describe("sendDesktopChatMessageResultSchema", () => {
-  it("returns exactly the persisted user and assistant messages for the completed turn", () => {
-    // Verify a send result is incremental and cannot be confused with a history page.
-    const identity = {
-      conversation: { id: "7e564f20-70ec-4a3d-b820-54299948635d", title: "章节讨论" },
-    };
-    const messages = [
-      {
-        id: "8e564f20-70ec-4a3d-b820-54299948635d",
-        role: "user",
-        content: "继续写",
-        sequence: 20,
-        createdAt: "2026-08-13T12:00:00.000Z",
-      },
-      {
-        id: "9e564f20-70ec-4a3d-b820-54299948635d",
-        role: "assistant",
-        content: "回答",
-        reasoningContent: "思考",
-        sequence: 21,
-        createdAt: "2026-08-13T12:00:01.000Z",
-      },
-    ];
-
-    expect(
-      sendDesktopChatMessageResultSchema.parse({ outcome: "success", ...identity, messages }),
-    ).toMatchObject({ outcome: "success", messages });
-    expect(() =>
       sendDesktopChatMessageResultSchema.parse({
         outcome: "success",
-        ...identity,
-        messages: [...messages, messages[0]],
+        sessionId,
+        status: "cancelled",
+        text: "部分正文",
       }),
-    ).toThrow();
+    ).toMatchObject({ status: "cancelled" });
   });
-});
-
-describe("desktopChatMessageEventSchema", () => {
-  it("accepts correlated streaming and pending-approval events", () => {
-    // Verify streaming IPC exposes only the state needed by the chat and authorization controls.
-    const identity = {
-      requestId: "8e564f20-70ec-4a3d-b820-54299948635d",
-      conversationId: "7e564f20-70ec-4a3d-b820-54299948635d",
-    };
+  it("keeps command and approval identities separate with a complete operation message", () => {
+    // An approval response must identify its exact project, session and unique tool request.
+    // 1. Parse a fully scoped operation message and independent approval ID.
+    // 2. Accept only a matching decision contract.
+    // 3. Reject the old command-ID-only approval shape.
+    const approvalId = "9e564f20-70ec-4a3d-b820-54299948635d";
     expect(
       desktopChatMessageEventSchema.parse({
-        type: "reasoning-delta",
-        ...identity,
-        text: "分析",
-      }),
-    ).toMatchObject({ type: "reasoning-delta", text: "分析" });
-    expect(
-      desktopChatMessageEventSchema.parse({ type: "reasoning-complete", ...identity }),
-    ).toMatchObject({ type: "reasoning-complete" });
-    expect(
-      desktopChatMessageEventSchema.parse({
+        ...scope,
         type: "tool-approval-requested",
-        ...identity,
-        approvalLabel: "文件写入",
+        approvalId,
+        toolCallId: "call-1",
+        toolName: "write",
+        message: 'LLM 请求修改 "manuscript/chapter.md"',
       }),
-    ).toMatchObject({ type: "tool-approval-requested", approvalLabel: "文件写入" });
-    expect(() =>
-      desktopChatMessageEventSchema.parse({ type: "tool-call", ...identity, name: "secret" }),
-    ).toThrow();
-  });
-});
-
-describe("resolveDesktopToolApprovalInputSchema", () => {
-  it("accepts only a correlated approval choice", () => {
-    // Verify the renderer can settle only one request and cannot include Tool input or project state.
+    ).toMatchObject({ approvalId, requestId });
     expect(
       resolveDesktopToolApprovalInputSchema.parse({
-        requestId: "8e564f20-70ec-4a3d-b820-54299948635d",
-        conversationId: "7e564f20-70ec-4a3d-b820-54299948635d",
+        projectId,
+        sessionId,
+        approvalId,
+        choice: "allow_until_exit",
+      }),
+    ).toMatchObject({ approvalId });
+    expect(() =>
+      resolveDesktopToolApprovalInputSchema.parse({
+        projectId,
+        sessionId,
+        requestId,
         choice: "allow_once",
       }),
-    ).toMatchObject({ choice: "allow_once" });
-    expect(desktopToolApprovalResultSchema.parse({ outcome: "success" })).toEqual({
+    ).toThrow();
+    expect(desktopSessionActionResultSchema.parse({ outcome: "success" })).toEqual({
       outcome: "success",
     });
-    expect(() =>
-      resolveDesktopToolApprovalInputSchema.parse({
-        requestId: "8e564f20-70ec-4a3d-b820-54299948635d",
-        conversationId: "7e564f20-70ec-4a3d-b820-54299948635d",
-        choice: "allow_forever",
-      }),
-    ).toThrow();
   });
 });
 
 describe("material import progress contracts", () => {
+  // Preserve complete material-task snapshots and safe cleanup controls.
+  // 1. Define deterministic finished and failed import facts.
+  // 2. Accept whole-history snapshots and explicit cleanup results.
+  // 3. Reject fabricated stages, states and private transport fields.
   const finishedRow = {
     taskId: "6e564f20-70ec-4a3d-b820-54299948635d",
     fileName: "民国铁路资料.md",
@@ -475,6 +428,9 @@ describe("material import progress contracts", () => {
 
   it("reports a failed import with a safe reason and an optional cleanup offer", () => {
     // Verify the cleanup offer is only describable together with a stored material and a safe error.
+    // 1. Describe a failed embedding task with committed material facts.
+    // 2. Keep its retry and cleanup information in the public snapshot.
+    // 3. Verify the failure projection contains the expected stable state.
     const parsed = materialImportProgressEventSchema.parse({
       ...snapshot,
       tasks: [

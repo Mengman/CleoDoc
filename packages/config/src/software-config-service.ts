@@ -26,13 +26,7 @@ const USER_FIELD_SCHEMAS = new Map<string, z.ZodType>([
   ["llm.modelParameters.reasoningEffort", z.enum(["low", "medium", "high"])],
   ["llm.providers.openai-compatible.baseUrl", z.url()],
   ["llm.timeouts.connectionMs", positiveInteger],
-  ["llm.timeouts.streamIdleMs", positiveInteger],
   ["llm.timeouts.overallMs", positiveInteger],
-  ["context.nextUserInputReserveTokens", positiveInteger],
-  ["context.nextUserInputReserveRatio", positiveRatio],
-  ["context.safetyMarginRatio", positiveRatio],
-  ["context.softCompactionRatio", positiveRatio],
-  ["context.hardCompactionRatio", positiveRatio],
   ["agent.maxToolRounds", positiveInteger],
   ["agent.systemInstructionFile", z.string().trim().min(1).nullable()],
   ["agent.compaction.enabled", z.boolean()],
@@ -47,7 +41,6 @@ const USER_FIELD_SCHEMAS = new Map<string, z.ZodType>([
   ["rag.embedding.worker.chunkBatchSize", positiveInteger],
   ["materials.maxImportBytes", positiveInteger],
   ["database.busyTimeoutMs", positiveInteger],
-  ["debug.enabled", z.boolean()],
 ]);
 
 export interface SoftwareConfigServiceOptions {
@@ -103,7 +96,7 @@ export class SoftwareConfigService {
 
     const merged = structuredClone(defaults);
     applyUserValues(raw, merged as unknown as Record<string, unknown>, warnings);
-    repairRelatedFields(merged, defaults, warnings);
+    warnUnavailableSelection(merged, warnings);
     const parsed = softwareConfigSchema.safeParse(merged);
     if (!parsed.success) {
       throw new AppError("CONFIG_ERROR", "合并后的软件配置无效。", {
@@ -285,15 +278,11 @@ function applyUserValues(
   }
 }
 
-function repairRelatedFields(
-  config: SoftwareConfig,
-  defaults: SoftwareConfig,
-  warnings: SoftwareConfigWarning[],
-): void {
-  // Preserve explicit model choices and repair only legacy context display thresholds.
-  // 1. Report unavailable provider and model selections without replacing them.
-  // 2. Restore inconsistent legacy context ratios to their configured defaults.
-  // 3. Return actionable warnings without changing the user's model identity.
+function warnUnavailableSelection(config: SoftwareConfig, warnings: SoftwareConfigWarning[]): void {
+  // Report unavailable explicit model choices without replacing them.
+  // 1. Warn when the selected provider is absent from the current catalog.
+  // 2. Warn when its selected model is unavailable.
+  // 3. Preserve the user's identity so native execution fails explicitly.
   if (
     config.llm.selectedProvider !== null &&
     config.llm.providers[config.llm.selectedProvider] === undefined
@@ -313,11 +302,6 @@ function repairRelatedFields(
       path: "llm.selectedModel",
       message: "模型不在当前 Provider 中；请重新选择，运行时不会替换为默认模型。",
     });
-  }
-  if (config.context.softCompactionRatio >= config.context.hardCompactionRatio) {
-    config.context.softCompactionRatio = defaults.context.softCompactionRatio;
-    config.context.hardCompactionRatio = defaults.context.hardCompactionRatio;
-    warnings.push({ path: "context", message: "软压缩阈值必须小于硬阈值，已恢复默认值。" });
   }
 }
 

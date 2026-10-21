@@ -1,6 +1,6 @@
 # CleoDoc 会话上下文压缩与历史回查技术设计
 
-> 本文描述当前自研 Session/压缩基线。目标改为 pi AgentSession/SessionManager 原生压缩与 JSONL；不保留旧 CompactionJob 编排、SQL 消息双写或压缩后自建 Session。摘要安全规则保留，接入与恢复契约见[迁移详细方案第 4 节](./PI_AGENT_MIGRATION_DESIGN.md#4-pi-sdk-接入)。M2 已移除本文的旧执行代码；新压缩运行在 M4 接入。
+> 本文保留旧自研 Session/压缩方案作为历史对照，不代表当前执行机制。当前已使用 pi AgentSession/SessionManager 原生压缩与 JSONL；不保留旧 CompactionJob 编排、SQL 消息双写或压缩后自建 Session。摘要安全规则保留，接入与恢复契约见[迁移详细方案第 4 节](./PI_AGENT_MIGRATION_DESIGN.md#4-pi-sdk-接入)。M2 已移除旧执行链路，M4 已接入原生压缩，当前运行设计见 [pi 主笔对话运行](./PI_CHAT_RUNTIME_DESIGN.md)。
 
 > 目标统一为原生 pi Session，删除独立 Conversation 身份、绑定清单和旧 ConversationSession 分段。标题用 pi session_info，项目 ID 通过原生 custom 条目记录，归属同时核验项目目录。压缩记录、完整历史与模型上下文分别处理；生命周期、恢复与接口替换见[Session 与数据归属](./PI_AGENT_MIGRATION_DESIGN.md#5-session-与数据归属)。不兼容旧数据，不实现对象转换器。
 
@@ -99,28 +99,9 @@ flowchart LR
 上下文压缩完成，可以提交。
 ```
 
-### 3.3 CLI 输入控制
+### 3.3 输入状态的当前归属
 
-现有单纯等待 `readline.question()` 的方式不足以表达“可编辑但不可提交”，需要引入 `ChatInputController`：
-
-```ts
-interface ChatInputController {
-  readonly draft: string;
-  readonly editable: boolean;
-  readonly submittable: boolean;
-
-  setSubmissionBlocked(reason: string): void;
-  allowSubmission(): void;
-  preserveDraft(): void;
-  submit(): string | null;
-}
-```
-
-当压缩期间收到 Enter 时，控制器保存当前行并重新渲染同一草稿。压缩完成事件只解除提交门，不触发自动发送。
-
-### 3.4 Electron 输入控制
-
-未来 Electron 输入框始终可编辑。压缩时 Enter 处理器执行 `preventDefault()`，发送按钮显示为“压缩中”，草稿保留在 Renderer 状态中。Core 发出压缩完成事件后恢复提交能力。
+旧 CLI 输入控制器已删除。Desktop 的每个 Session 草稿、提交状态和审批由 Renderer 管理，不在 agent 包维护第二套输入状态。当前实现见 [Desktop 与 pi 对话接入](./DESKTOP_PI_CHAT_DESIGN.md)。
 
 ## 4. 上下文预算与触发算法
 
