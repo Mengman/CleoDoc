@@ -30,9 +30,10 @@ export async function checkpointSession(
     const file = manager.getSessionFile();
     if (file === undefined) throw new Error("Missing persisted session file");
     const target = await resolveInsideProject(root, path.relative(root, file));
+    const sessionDirectory = await resolveInsideProject(root, path.relative(root, directory));
     const validated = await validateSessionFile(target.absolutePath, projectId);
     if (
-      path.dirname(target.absolutePath) !== directory ||
+      path.dirname(target.absolutePath) !== sessionDirectory.absolutePath ||
       JSON.stringify(validated.entries) !==
         JSON.stringify([manager.getHeader(), ...manager.getEntries()])
     )

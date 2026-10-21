@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -131,6 +131,29 @@ describe("native pi session files", () => {
     expect((await fixture.chat.list()).sessions).toEqual([]);
     await expect(fixture.chat.history(created.id)).rejects.toMatchObject({
       code: "SESSION_NOT_FOUND",
+    });
+  });
+
+  it("checkpoints sessions through a project directory alias without accepting a different directory", async () => {
+    // Verify canonical project identity without weakening session directory isolation.
+    // 1. Create a project root alias using a directory link (a junction on Windows).
+    // 2. Persist a native session through the alias and verify its checkpoint.
+    // 3. Reject an unrelated directory even when the transcript itself is valid.
+    const fixture = await setup();
+    const target = path.join(fixture.directory, "canonical-project");
+    const root = path.join(fixture.directory, "project-alias");
+    await mkdir(target);
+    await symlink(target, root, process.platform === "win32" ? "junction" : "dir");
+    const directory = path.join(root, ".cleo", "sessions");
+    const projectId = fixture.runtime.project.manifest.id;
+    const manager = SessionManager.create(root, directory);
+    manager.appendCustomEntry("cleodoc-project", { schemaVersion: 1, projectId });
+    manager.appendMessage({ role: "user", content: "通过项目别名保存", timestamp: Date.now() });
+    await expect(checkpointSession(root, projectId, directory, manager)).resolves.toBeUndefined();
+    const unrelated = path.join(root, "other-sessions");
+    await mkdir(unrelated);
+    await expect(checkpointSession(root, projectId, unrelated, manager)).rejects.toMatchObject({
+      code: "IO_ERROR",
     });
   });
 
