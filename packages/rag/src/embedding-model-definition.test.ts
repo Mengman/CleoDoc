@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 import {
   formatEmbeddingInput,
   resolveEmbeddingModelDefinition,

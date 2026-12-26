@@ -1,4 +1,4 @@
-import { AppError, type MaterialSourceLanguage } from "../../contracts/src/index.js";
+import { AppError, type MaterialSourceLanguage } from "@cleodoc/contracts";
 import type { DatabaseSync } from "node:sqlite";
 import { assertFloat32Vector, encodeFloat32LittleEndian } from "./float32-vector.js";
 import type { ProjectDatabase } from "./project-database.js";

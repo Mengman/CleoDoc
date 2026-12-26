@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import type { ProjectActivityEvent } from "../../shared/desktop-api.js";
 import { FeatureArea } from "./components/FeatureArea.js";
 import { PrimaryNavigation } from "./components/PrimaryNavigation.js";
 import { StatusBar } from "./components/StatusBar.js";
@@ -15,10 +16,28 @@ export function App(): ReactNode {
   // 3. Delegate failed-import cleanup to the desktop API because only Main touches project files.
   const [activeNavigation, setActiveNavigation] = useState<NavigationId>("works");
   const [importsExpanded, setImportsExpanded] = useState(false);
+  const [projectActivity, setProjectActivity] = useState<ProjectActivityEvent | null>(null);
   const desktopState = useDesktopState();
   const projectId =
     desktopState.projectState.status === "open" ? desktopState.projectState.project.id : null;
   const materialImports = useMaterialImports(projectId);
+
+  useEffect(() => {
+    setProjectActivity(null);
+    if (projectId === null) return () => undefined;
+    return window.cleodoc.onProjectActivityChanged((event) => {
+      if (event.projectId === projectId) setProjectActivity(event);
+    });
+  }, [projectId]);
+
+  const activityLabel =
+    projectActivity === null
+      ? null
+      : projectActivity.pendingApprovalCount > 0
+        ? "等待授权"
+        : projectActivity.activeChatCount > 0
+          ? "主笔运行中"
+          : null;
 
   function toggleMaterialImports(): void {
     // Expand the import history inside the material sidebar or collapse the currently open panel.
@@ -52,6 +71,7 @@ export function App(): ReactNode {
         />
       </div>
       <StatusBar
+        activityLabel={activityLabel}
         importStatusLabel={materialImports.statusLabel}
         importsExpanded={importsExpanded}
         onToggleMaterialImports={toggleMaterialImports}

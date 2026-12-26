@@ -6,8 +6,7 @@ import { openTestMaterialService, TEST_PROJECT_OPTIONS } from "../../../test/run
 import { afterEach, describe, expect, it } from "vitest";
 
 import { TEST_MATERIAL_OPTIONS } from "../../../test/runtime-options.js";
-import { materialFormatFromPath } from "../../material/src/material-validation.js";
-import { ProjectService } from "./index.js";
+import { materialFormatFromPath, ProjectService } from "./index.js";
 
 const temporaryDirectories: string[] = [];
 

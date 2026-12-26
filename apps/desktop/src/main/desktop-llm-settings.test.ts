@@ -3,10 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parse, stringify } from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  getSoftwareConfig,
-  initializeSoftwareConfig,
-} from "../../../../packages/config/src/index.js";
+import { getSoftwareConfig, initializeSoftwareConfig } from "@cleodoc/config";
 import { DesktopCredentialStore } from "./desktop-credential-store.js";
 import { DesktopLlmSettingsService } from "./desktop-llm-settings.js";
 
@@ -45,7 +42,7 @@ async function setup(): Promise<{
     defaultConfigPath,
     environment: { CLEODOC_HOME: path.join(root, "home") },
   });
-  const credentials = new DesktopCredentialStore(path.join(root, "test-key.bin"), {
+  const credentials = new DesktopCredentialStore(path.join(root, "credentials"), {
     isAvailable: async () => true,
     encrypt: async (plain) => Buffer.from(`test-cipher:${plain}`),
     decrypt: async (bytes) => ({
@@ -94,9 +91,7 @@ describe("M5 native model settings", () => {
     // Keep a provider-specific stored key unavailable to unrelated providers.
     const fixture = await setup();
     await fixture.credentials.saveApiKey("openai-compatible", "test-provider-key");
-    await expect(fixture.credentials.readApiKey("other-provider")).rejects.toMatchObject({
-      code: "CONFIG_ERROR",
-    });
+    await expect(fixture.credentials.readApiKey("other-provider")).resolves.toBeUndefined();
     expect(await fixture.credentials.readApiKey("openai-compatible")).toBe("test-provider-key");
   });
 });

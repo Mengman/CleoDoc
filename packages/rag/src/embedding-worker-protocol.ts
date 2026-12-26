@@ -1,7 +1,8 @@
-import type { AppErrorCode } from "../../contracts/src/index.js";
+import type { AppErrorCode } from "@cleodoc/contracts";
 import type {
   EmbeddingChunkInput,
   EmbeddingChunkResult,
+  EmbeddingResult,
   EmbeddingRuntimeInfo,
   ResolvedEmbeddingModelDefinition,
 } from "./embedding-types.js";
@@ -11,12 +12,18 @@ export type EmbeddingWorkerRequest =
       readonly type: "initialize";
       readonly definition: ResolvedEmbeddingModelDefinition;
       readonly gpuAcceleration: boolean;
-      readonly totalChunks: number;
     }
   | {
       readonly type: "embed_batch";
       readonly batchId: number;
+      readonly totalChunks: number;
+      readonly completedBeforeBatch: number;
       readonly chunks: readonly EmbeddingChunkInput[];
+    }
+  | {
+      readonly type: "embed_query";
+      readonly queryId: number;
+      readonly query: string;
     }
   | { readonly type: "dispose" };
 
@@ -32,6 +39,11 @@ export type EmbeddingWorkerResponse =
       readonly type: "batch_complete";
       readonly batchId: number;
       readonly results: readonly EmbeddingChunkResult[];
+    }
+  | {
+      readonly type: "query_complete";
+      readonly queryId: number;
+      readonly result: EmbeddingResult;
     }
   | { readonly type: "disposed" }
   | { readonly type: "error"; readonly error: SerializedEmbeddingWorkerError };
@@ -49,6 +61,7 @@ export function isEmbeddingWorkerResponse(value: unknown): value is EmbeddingWor
     type === "ready" ||
     type === "progress" ||
     type === "batch_complete" ||
+    type === "query_complete" ||
     type === "disposed" ||
     type === "error"
   );

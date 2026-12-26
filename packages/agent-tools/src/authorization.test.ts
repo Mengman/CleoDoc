@@ -8,7 +8,7 @@ import {
   resultText,
   type ToolFixture,
 } from "../../../test/agent-tools-fixture.js";
-import type { ToolApprovalChoice, ToolApprovalRequest } from "../../contracts/src/index.js";
+import type { ToolApprovalChoice, ToolApprovalRequest } from "@cleodoc/contracts";
 import { ApplicationApprovals, guardTool } from "./index.js";
 
 const fixtures: ToolFixture[] = [];

@@ -1,5 +1,5 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import type { SessionHistoryEntry, SessionSummary } from "../../contracts/src/index.js";
+import type { SessionHistoryEntry, SessionSummary } from "@cleodoc/contracts";
 
 export function summarizeSession(manager: SessionManager): SessionSummary {
   // Project native session metadata.

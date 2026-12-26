@@ -18,16 +18,16 @@ import type {
   RetrievalFilter,
   RetrievedChunk,
   VectorSearchHit,
-} from "../../contracts/src/index.js";
-import { AppError, asAppError, type AppErrorCode } from "../../contracts/src/index.js";
+} from "@cleodoc/contracts";
+import { AppError, asAppError, type AppErrorCode } from "@cleodoc/contracts";
 import {
   ChunkEmbeddingRepository,
   MaterialChunkRepository,
   SqliteVectorIndex,
   type ProjectDatabase,
-} from "../../database/src/index.js";
-import { resolveInsideProject, writeJsonAtomic } from "../../filesystem/src/index.js";
-import { fuseAndSelectHybridResults } from "../../rag/src/index.js";
+} from "@cleodoc/database";
+import { resolveInsideProject, writeJsonAtomic } from "@cleodoc/filesystem";
+import { fuseAndSelectHybridResults } from "@cleodoc/rag";
 import { MaterialEmbeddingIndexer } from "./material-embedding-indexer.js";
 import { MaterialTokenizerPool } from "./material-tokenizers.js";
 import type {
@@ -36,23 +36,14 @@ import type {
   MaterialEmbeddingModel,
   MaterialHybridSearchOptions,
   MaterialIndexDiagnostic,
+  MaterialIndexRebuildFailure,
+  MaterialIndexRebuildResult,
+  MaterialIndexerPort,
   MaterialRetrievalOptions,
   MaterialSemanticSearchResult,
-} from "./material-types.js";
+} from "@cleodoc/project";
 
-export interface MaterialIndexRebuildFailure {
-  readonly sourceId: string;
-  readonly title: string;
-  readonly errorCode: string;
-  readonly message: string;
-}
-
-export interface MaterialIndexRebuildResult {
-  readonly indexedCount: number;
-  readonly failed: readonly MaterialIndexRebuildFailure[];
-}
-
-export class MaterialIndexer {
+export class MaterialIndexer implements MaterialIndexerPort {
   private readonly repository: MaterialChunkRepository;
   private readonly embeddingRepository: ChunkEmbeddingRepository;
   private readonly tokenizers: MaterialTokenizerPool;

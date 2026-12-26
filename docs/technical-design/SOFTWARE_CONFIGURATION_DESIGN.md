@@ -72,6 +72,7 @@ llm:
   providers:
     openai-compatible:
       displayName: OpenAI-compatible
+      api: openai-completions
       baseUrl: https://api.deepseek.com
       models:
         deepseek-v4-flash:
@@ -85,11 +86,17 @@ llm:
     overallMs: 1200000
 
 agent:
+  systemInstructionFile: null
   maxToolRounds: 8
   compaction:
     enabled: true
     reserveTokens: 16384
     keepRecentTokens: 20000
+
+web:
+  enabled: true
+  fetchTimeoutMs: 30000
+  maxInlineChars: 12000
 
 rag:
   retrieval:
@@ -126,9 +133,6 @@ materials:
 
 database:
   busyTimeoutMs: 5000
-
-debug:
-  enabled: false
 ```
 
 顶层 `gpuAcceleration` 是用户可覆盖的 CleoDoc 全局 GPU 加速开关。启用后，所有支持 GPU 的功能都应消费这个统一开关，不能在 RAG、Embedding 或其他子系统中再定义同义配置。当前完整 Embedding Runtime 与 `vocabOnly` Tokenizer 会向 `node-llama-cpp` 传入 `gpu: "auto"` 和 `gpuLayers: "auto"`，由运行库按当前平台、可用预编译绑定和硬件自动选择。关闭时保持 CPU Baseline；Apple Silicon 仍加载发行包可用的 Metal 绑定，但以 `gpuLayers: 0` 禁止模型层卸载。
@@ -141,9 +145,9 @@ debug:
 - 不为配置变更另建 Session；运行中的操作继续使用开始时的配置，JSONL 记录模型实际输出。
 - `contextWindowTokens` 和 `maxOutputTokens` 属于准确的 Provider + Model 能力条目，不是公共模型参数。
 - Desktop 将 API Key 交给 Electron Main，通过 `safeStorage` 使用 Windows DPAPI、macOS Keychain 或 Linux 系统密钥服务保护后持久化。
-- 加密结果保存在 CleoDoc 用户配置目录的独立凭据文件中，不进入软件 YAML、项目、数据库、日志或 Git。Renderer 只能读取“已配置”状态和密钥字符长度，用等长掩码表达保存状态，不能读取密钥内容。
+- 加密结果保存在 CleoDoc 用户配置目录的独立凭据目录（`credentials/<providerId>.bin`）中，按供应商槽位隔离，不进入软件 YAML、项目、数据库、日志或 Git。Renderer 只能读取“已配置”状态和密钥字符长度，用等长掩码表达保存状态，不能读取密钥内容。
 - Linux 选中 `basic_text` 或系统安全凭据能力不可用时，Desktop 必须拒绝持久化 API Key，不得自动退化为明文保护。
-- 当前 Desktop 设置支持 `openai-compatible`，模型来自发行目录；默认目录只有 `deepseek-v4-flash`。Base URL 由用户填写并写入用户 YAML，未知模型和其他 Provider 明确失败。
+- 当前 Desktop 设置界面支持 `openai-compatible`，模型来自发行目录；默认目录只有 `deepseek-v4-flash`。配置 Schema 与 `pi-model.ts` 已支持按供应商 `api` 字段（`openai-completions`、`openai-responses`、`anthropic-messages`、`google-generative-ai`）路由至对应协议流实现。Base URL 由用户填写并写入用户 YAML，未知模型和其他未声明 Provider 明确失败。
 - 当前统一模型参数包括 `reasoningEnabled` 和 `reasoningEffort`；pi 适配器在下一次操作前依据明确的模型能力表校验。Temperature、单次生成 `maxTokens` 等业务请求参数暂不进入用户模型配置。
 - Provider 适配层不得根据模型名称猜测上下文窗口，也不得静默切换 Provider 或模型。
 

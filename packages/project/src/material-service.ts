@@ -12,33 +12,29 @@ import type {
   MaterialWithContent,
   RetrievedChunk,
   VectorSearchHit,
-} from "../../contracts/src/index.js";
-import { AppError, asAppError, MATERIAL_SOURCE_SCHEMA_VERSION } from "../../contracts/src/index.js";
-import {
-  resolveInsideProject,
-  writeFileAtomic,
-  writeJsonAtomic,
-} from "../../filesystem/src/index.js";
-import type { MaterialCapabilities } from "../../material/src/material-capabilities.js";
-import {
-  ensureMaterialDirectories,
-  readMaterialFile,
-  readOptionalFile,
-  readStoredUtf8Text,
-} from "../../material/src/material-files.js";
-import type { MaterialIndexRebuildResult } from "../../material/src/material-indexer.js";
+} from "@cleodoc/contracts";
+import { AppError, asAppError, MATERIAL_SOURCE_SCHEMA_VERSION } from "@cleodoc/contracts";
+import { resolveInsideProject, writeFileAtomic, writeJsonAtomic } from "@cleodoc/filesystem";
 import type {
   AddFileMaterialOptions,
   AddTextMaterialOptions,
+  MaterialCapabilities,
   MaterialEmbeddingIndexOptions,
   MaterialEmbeddingIndexResult,
   MaterialHybridSearchOptions,
   MaterialHybridSearchResult,
   MaterialImportStage,
   MaterialIndexDiagnostic,
+  MaterialIndexRebuildResult,
   MaterialSemanticSearchResult,
   MaterialServiceOptions,
-} from "../../material/src/material-types.js";
+} from "./material-ports.js";
+import {
+  ensureMaterialDirectories,
+  readMaterialFile,
+  readOptionalFile,
+  readStoredUtf8Text,
+} from "./material-files.js";
 import {
   assertMaterialContent,
   defaultPastedTitle,
@@ -47,8 +43,8 @@ import {
   materialNotFound,
   normalizeTitle,
   parseMaterialSource,
-} from "../../material/src/material-validation.js";
-import type { MaterialInputEncoding } from "../../material/src/text-decoding.js";
+} from "./material-validation.js";
+import type { MaterialInputEncoding } from "./text-decoding.js";
 import { MaterialImportTracker } from "./material-import-tracker.js";
 import type { OpenProject } from "./project-service.js";
 
@@ -241,12 +237,11 @@ export class MaterialService {
     options: AddFileMaterialOptions = {},
   ): Promise<MaterialImportResult> {
     // Import one chosen file and report the coarse stages an interactive importer can display.
-    // 1. Synchronize the portable material projection before duplicate title and hash checks.
-    // 2. Read and decode the file while the content extraction stage is current.
-    // 3. Hand the decoded text to shared content intake, which reports the chunking stage.
+    // 1. Validate decoded content and reject duplicate titles or existing target files.
+    // 2. Parse, detect languages, and split the text into chunks.
+    // 3. Commit portable metadata and write-through update rebuildable projections.
     const absoluteInputPath = path.resolve(filePath);
     options.onStage?.("sync");
-    await this.synchronizeProjection();
     options.onStage?.("extract");
     const fileInfo = await lstat(absoluteInputPath).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") {
@@ -295,20 +290,17 @@ export class MaterialService {
     );
   }
 
-  async list(): Promise<MaterialSource[]> {
-    await this.synchronizeProjection();
+  list(): MaterialSource[] {
     return this.repository.list();
   }
 
   async readByTitle(title: string): Promise<MaterialWithContent> {
-    const source = (await this.list()).find((item) => item.title === title);
-    if (source === undefined) throw materialNotFound(title);
+    const source = this.repository.findByTitle(title);
+    if (source === undefined || source === null) throw materialNotFound(title);
     return { source, content: await this.readSourceContent(source) };
   }
 
   async get(id: string): Promise<MaterialWithContent> {
-    // Resolve one source after synchronizing the current project's metadata projection.
-    await this.synchronizeProjection();
     const source = this.repository.get(id);
     if (source === null) {
       throw materialNotFound(id);
@@ -362,7 +354,7 @@ export class MaterialService {
     // 2. Run hybrid retrieval with the selected source restriction.
     // 3. Project evidence and language guidance without exposing storage identities.
     this.assertProject(input.projectId);
-    const { sources, statusBySource } = await this.readSourceSnapshot();
+    const { sources, statusBySource } = this.readSourceSnapshot();
     const selected = selectSources(sources, statusBySource, input.title);
     const sourceLanguages = orderedLanguages(selected);
     const sourceId =
@@ -406,7 +398,7 @@ export class MaterialService {
   async readMaterialContext(input: ReadMaterialContextRequest): Promise<ReadMaterialContextResult> {
     // Read bounded neighboring chunks after validating project, title, and index ownership.
     this.assertProject(input.projectId);
-    const { sources, statusBySource } = await this.readSourceSnapshot();
+    const { sources, statusBySource } = this.readSourceSnapshot();
     const [source] = selectSources(sources, statusBySource, input.title);
     const result = this.readChunkContext(
       source!.id,
@@ -421,9 +413,7 @@ export class MaterialService {
     };
   }
 
-  async search(query: string, limit = 10): Promise<RetrievedChunk[]> {
-    await this.synchronizeProjection();
-    await this.indexer.markOutdated(this.repository.list());
+  search(query: string, limit = 10): RetrievedChunk[] {
     return this.indexer.search(query, limit);
   }
 
@@ -432,14 +422,10 @@ export class MaterialService {
     query: Float32Array,
     limit = 10,
   ): Promise<readonly VectorSearchHit[]> {
-    await this.synchronizeProjection();
-    await this.indexer.markOutdated(this.repository.list());
     return await this.indexer.searchVector(language, query, limit);
   }
 
   async searchSemantic(query: string, limit = 10): Promise<MaterialSemanticSearchResult> {
-    await this.synchronizeProjection();
-    await this.indexer.markOutdated(this.repository.list());
     return await this.indexer.searchSemantic(query, limit);
   }
 
@@ -447,7 +433,6 @@ export class MaterialService {
     query: string,
     options: MaterialHybridSearchOptions = {},
   ): Promise<MaterialHybridSearchResult> {
-    await this.synchronizeProjection();
     return await this.indexer.searchHybrid(query, options);
   }
 
@@ -461,7 +446,6 @@ export class MaterialService {
   }
 
   async getIndexStatus(): Promise<MaterialIndexDiagnostic[]> {
-    await this.synchronizeProjection();
     const sources = this.repository.list();
     await this.indexer.markOutdated(sources);
     return this.indexer.listStatus(sources);
@@ -484,7 +468,6 @@ export class MaterialService {
   async embedIndex(
     options: MaterialEmbeddingIndexOptions = {},
   ): Promise<MaterialEmbeddingIndexResult> {
-    await this.synchronizeProjection();
     const sources = this.repository.list();
     await this.indexer.markOutdated(sources);
     return await this.indexer.embed(options);
@@ -543,13 +526,13 @@ export class MaterialService {
     }
   }
 
-  private async readSourceSnapshot(): Promise<{
+  private readSourceSnapshot(): {
     sources: MaterialSource[];
     statusBySource: Map<string, MaterialIndexStatus>;
-  }> {
-    // Read material identities and their current index states as one query input snapshot.
-    const sources = await this.list();
-    const statuses = await this.getIndexStatus();
+  } {
+    // Read material identities and their current index states as one read-only snapshot.
+    const sources = this.repository.list();
+    const statuses = this.indexer.listStatus(sources);
     return {
       sources,
       statusBySource: new Map(statuses.map((status) => [status.sourceId, status.status])),
@@ -568,14 +551,13 @@ export class MaterialService {
     options: { projectionSynchronized: boolean; onStage?: (stage: MaterialImportStage) => void },
   ): Promise<MaterialImportResult> {
     // Persist one new material and refresh its rebuildable projections from the decoded text.
-    // 4. Commit portable metadata before updating rebuildable projections.
-    // 1. Synchronize the projection unless the caller has just done it for this import.
-    // 2. Reject duplicate titles and return the existing material for duplicate content.
+    // 1. Validate content size, duplicate titles, and existing target files.
+    // 2. Return the existing material for duplicate content without rewriting files.
     // 3. Parse, detect languages, and split the text into chunks.
+    // 4. Commit portable metadata and write-through update rebuildable projections.
     assertMaterialContent(content, this.maxImportBytes);
     if (!options.projectionSynchronized) {
       options.onStage?.("sync");
-      await this.synchronizeProjection();
     }
     const title = normalizeTitle(input.title);
     const duplicateTitle = this.repository.findByTitle(title);
@@ -705,13 +687,7 @@ async function readMaterialMetadataSources(
     if (source.projectId !== projectId || `${source.id}.json` !== entry.name) {
       throw new AppError("VALIDATION_ERROR", `资料元数据与当前项目不匹配：${entry.name}`);
     }
-    const content = await readMaterialSourceContent(projectRoot, source, maxImportBytes);
-    if (
-      hashContent(content) !== source.contentHash ||
-      Buffer.byteLength(content, "utf8") !== source.size
-    ) {
-      throw new AppError("VALIDATION_ERROR", `资料内容与元数据哈希不一致：${source.title}`);
-    }
+    await readMaterialSourceContent(projectRoot, source, maxImportBytes);
     if (hashes.has(source.contentHash)) {
       throw new AppError("MATERIAL_ALREADY_EXISTS", `存在重复的资料元数据：${source.title}`);
     }
@@ -729,16 +705,24 @@ async function readMaterialSourceContent(
   source: MaterialSource,
   maxImportBytes: number,
 ): Promise<string> {
-  // Read one material fact source and normalize file failures into application errors.
+  // Read one material fact source and verify its content matches the stored metadata hash and size.
   const resolved = await resolveInsideProject(projectRoot, source.relativePath);
+  let content: string;
   try {
-    return await readStoredUtf8Text(resolved.absolutePath, maxImportBytes);
+    content = await readStoredUtf8Text(resolved.absolutePath, maxImportBytes);
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw new AppError("VALIDATION_ERROR", `资料原始文件不存在：${source.title}`, {
       cause: error,
     });
   }
+  if (
+    hashContent(content) !== source.contentHash ||
+    Buffer.byteLength(content, "utf8") !== source.size
+  ) {
+    throw new AppError("VALIDATION_ERROR", `资料内容与元数据哈希不一致：${source.title}`);
+  }
+  return content;
 }
 
 function selectSources(

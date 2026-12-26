@@ -1,6 +1,6 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
-import { AppError } from "../../../../packages/contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 import {
   desktopChannels,
   desktopChatMessageEventSchema,

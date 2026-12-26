@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename } from "node:fs/promises";
 
-import { AppError } from "../../contracts/src/index.js";
-import { resolveInsideProject } from "../../filesystem/src/index.js";
+import { AppError } from "@cleodoc/contracts";
+import { resolveInsideProject } from "@cleodoc/filesystem";
 import { ProjectDatabase } from "./project-database.js";
 
 export async function recoverProjectDatabase(

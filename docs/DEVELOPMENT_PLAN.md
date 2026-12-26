@@ -1,6 +1,6 @@
 # CleoDoc 开发路线图与待办
 
-本文仅保留未完成事项，不保留已完成版本和 pi 迁移里程碑的任务表、交付日志。当前实现见 [技术架构](./technical-design/ARCHITECTURE_OVERVIEW.md)，验证操作与发布门见 [发行验收](./RELEASE_VALIDATION.md)。
+本文仅保留未完成事项，不保留已完成版本和 pi 迁移里程碑的任务表、交付日志。当前实现见 [技术架构](./technical-design/ARCHITECTURE_OVERVIEW.md)，支撑后续阶段的架构问题诊断与改造方案见 [架构演进设计](./technical-design/ARCHITECTURE_EVOLUTION_DESIGN.md)，验证操作与发布门见 [发行验收](./RELEASE_VALIDATION.md)。
 
 先完成 CDM/TipTap，再优化体验，之后扩展创作能力与资料/作品格式。前两个阶段的顺序已确认，后续功能范围已记录，下面给出建议顺序；这是可调整的路线图，不是固定工期承诺。具体技术方案与 UI 交互在对应任务中细化，尚未进入代码开发。
 

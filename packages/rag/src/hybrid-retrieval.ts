@@ -4,7 +4,7 @@ import type {
   RetrievalRank,
   RetrievedChunk,
   VectorSearchHit,
-} from "../../contracts/src/index.js";
+} from "@cleodoc/contracts";
 
 export interface HybridFusionOptions {
   readonly rrfK: number;

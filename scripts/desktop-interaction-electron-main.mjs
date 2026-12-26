@@ -39,7 +39,7 @@ app.whenReady().then(async () => {
     await initializeSoftwareConfig({
       environment: { CLEODOC_HOME: path.join(fixture.root, "home") },
     });
-    const credentials = new DesktopCredentialStore(path.join(fixture.root, "test-key.bin"), {
+    const credentials = new DesktopCredentialStore(path.join(fixture.root, "credentials"), {
       isAvailable: async () => true,
       encrypt: async (value) => Buffer.from(value),
       decrypt: async (value) => ({ result: value.toString(), shouldReEncrypt: false }),

@@ -6,7 +6,7 @@ import {
   type VectorIndex,
   type VectorSearchFilter,
   type VectorSearchHit,
-} from "../../contracts/src/index.js";
+} from "@cleodoc/contracts";
 import { encodeFloat32LittleEndian } from "./float32-vector.js";
 import type { ProjectDatabase } from "./project-database.js";
 

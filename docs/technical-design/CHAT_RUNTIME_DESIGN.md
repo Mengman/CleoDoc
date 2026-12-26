@@ -11,11 +11,11 @@
 | [desktop-chat-runtime.ts](../../apps/desktop/src/main/desktop-chat-runtime.ts) | 提供软件配置、指令与安全凭据回调，调用 Agent 装配入口并创建 ChatService。 |
 | [DesktopProjectRuntime](../../apps/desktop/src/main/desktop-project-runtime.ts) | 将对话纳入项目打开/关闭，只接受当前项目身份。 |
 | [DesktopChatService](../../apps/desktop/src/main/desktop-chat-service.ts) | 委托项目用例，绑定命令事件与审批等待，持有应用级 ApplicationApprovals。 |
-| [desktop-chat-ipc.ts](../../apps/desktop/src/main/desktop-chat-ipc.ts)、[desktop-chat-api.ts](../../apps/desktop/src/shared/desktop-chat-api.ts)、[Preload](../../apps/desktop/src/preload/index.ts) | 固定命令与事件 Schema、可信窗口校验和安全错误返回。 |
+| [desktop-chat-ipc.ts](../../apps/desktop/src/main/desktop-chat-ipc.ts)、[desktop-chat-api.ts](../../apps/desktop/src/shared/desktop-chat-api.ts)、[desktop-ipc-contracts.ts](../../apps/desktop/src/shared/desktop-ipc-contracts.ts)、[Preload](../../apps/desktop/src/preload/index.ts) | 声明式命令与事件契约、可信窗口校验和安全错误返回。 |
 | [desktop-chat-client.ts](../../apps/desktop/src/renderer/src/desktop-chat-client.ts) | 先订阅后调用，按项目、Session 与命令过滤事件，结束后取消订阅。 |
 | [ChatPanel](../../apps/desktop/src/renderer/src/components/creative/ChatPanel.tsx) | 管理各 Session 的草稿、运行视图、历史与审批请求。 |
 | [SessionList](../../apps/desktop/src/renderer/src/components/creative/SessionList.tsx)、[SessionChat](../../apps/desktop/src/renderer/src/components/creative/SessionChat.tsx)、[SessionHistoryEntryView](../../apps/desktop/src/renderer/src/components/creative/SessionHistoryEntryView.tsx) | 展示原生列表、标题、完整历史、工具证据、压缩边界与部分输出。 |
-| [FeatureArea](../../apps/desktop/src/renderer/src/components/FeatureArea.tsx) | 设置切换时保留工作区，文件工具结束后重读已打开正文。 |
+| [FeatureArea](../../apps/desktop/src/renderer/src/components/FeatureArea.tsx) | 设置切换时保留工作区，收到 `DocumentChangedEvent` 后仅精准重读对应正文标签页并更新 `revision`。 |
 | [ChatService](../../packages/project/src/chat-service.ts) | 项目对话用例、指令读取、项目任务跟踪与取消。依赖 AgentSessions，不依赖 pi。 |
 | [AgentSessions](../../packages/contracts/src/chat.ts) | 创建、列表、重命名、历史、生成、压缩和项目关闭端口。 |
 | [openProjectAgent](../../packages/agent/src/project-agent.ts) | Agent 统一装配入口，加载 Web 插件、创建项目工具并打开 PiSessions；不依赖 Desktop。 |

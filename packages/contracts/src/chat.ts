@@ -74,7 +74,11 @@ export type ChatEvent = { readonly projectId: string; readonly sessionId: string
 
 export interface AgentRunInput {
   readonly sessionId: string;
-  readonly instructions: { readonly system: string; readonly project: string };
+  readonly instructions: {
+    readonly system: string;
+    readonly project: string;
+    readonly skills?: readonly string[];
+  };
   readonly signal: AbortSignal;
   readonly onEvent?: (event: ChatEvent) => void;
 }

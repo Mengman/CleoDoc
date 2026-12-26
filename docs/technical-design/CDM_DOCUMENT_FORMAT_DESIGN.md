@@ -437,6 +437,7 @@ flowchart TD
 
 - 使用严格 XML 解析器读取单根 XML，拒绝结构错误、DOCTYPE、自定义实体入口、XML 注释和处理指令；文档批注只能使用 CDM `<comment>`。
 - 提供 CDM 树类型、解析、确定性基础序列化、树遍历、按 Node ID 查找和等同于 XML `textContent` 的文字提取。
+- 提供 [operations.ts](../../packages/cdm/src/operations.ts) 节点级纯函数操作引擎（`insert_before`、`insert_after`、`replace_content`、`delete`、`move_before`、`move_after`），自动分配缺失 Node ID 并验证变更后结构。
 - 提供 10 位小写 Crockford Base32 Node ID 的格式校验、加密随机生成、当前文档内碰撞重试和缺失 ID 批量补齐。
 - 提供显式标签/属性白名单、Node/Mark、父子关系、必需属性、ID 格式和文档内唯一性校验。
 - 校验与 ID 补齐只返回新的内存文档树，不负责文件路径、Revision、原子写入、Tool 审批或数据库操作。

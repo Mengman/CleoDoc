@@ -1,4 +1,4 @@
-import { ApplicationApprovals } from "../../../../packages/agent-tools/src/index.js";
+import { ApplicationApprovals } from "@cleodoc/agent-tools";
 import {
   AppError,
   type ChatEvent,
@@ -8,8 +8,8 @@ import {
   type SessionHistoryEntry,
   type ToolApprovalRequest,
   type ToolApprovalChoice,
-} from "../../../../packages/contracts/src/index.js";
-import type { ChatService } from "../../../../packages/project/src/index.js";
+} from "@cleodoc/contracts";
+import type { ChatService } from "@cleodoc/project";
 import type {
   DesktopChatMessageEvent,
   DesktopSessionOperationInput,
@@ -18,6 +18,7 @@ import type {
 } from "../shared/desktop-api.js";
 
 interface ChatRoute {
+  readonly projectId: string;
   readonly requestId: string;
   readonly emit: (event: DesktopChatMessageEvent) => void;
 }
@@ -33,8 +34,38 @@ export class DesktopChatService {
   );
   private readonly routes = new Map<string, ChatRoute>();
   private readonly pendingApprovals = new Map<string, PendingApproval>();
+  private readonly activityListeners = new Set<() => void>();
 
   constructor(private readonly runtime: { getChat(projectId: string): ChatService }) {}
+
+  onActivityChanged(listener: () => void): () => void {
+    this.activityListeners.add(listener);
+    return () => {
+      this.activityListeners.delete(listener);
+    };
+  }
+
+  getActivitySummary(projectId: string): {
+    readonly activeChatCount: number;
+    readonly pendingApprovalCount: number;
+  } {
+    // Count active runs and pending approvals scoped to the requested project.
+    let activeChatCount = 0;
+    for (const route of this.routes.values()) {
+      if (route.projectId === projectId) activeChatCount += 1;
+    }
+    let pendingApprovalCount = 0;
+    for (const pending of this.pendingApprovals.values()) {
+      if (pending.request.projectId === projectId && !pending.signal.aborted) {
+        pendingApprovalCount += 1;
+      }
+    }
+    return { activeChatCount, pendingApprovalCount };
+  }
+
+  private notifyActivity(): void {
+    for (const listener of this.activityListeners) listener();
+  }
 
   createSession(projectId: string): SessionSummary {
     return this.runtime.getChat(projectId).create();
@@ -83,6 +114,7 @@ export class DesktopChatService {
     )
       return false;
     this.pendingApprovals.delete(input.approvalId);
+    this.notifyActivity();
     pending.resolve(input.choice);
     return true;
   }
@@ -97,12 +129,14 @@ export class DesktopChatService {
     const key = routeKey(input);
     if (this.routes.has(key))
       throw new AppError("PROJECT_BUSY", "当前 Session 正在运行，请等待完成或先取消。");
-    const route = { requestId: input.requestId, emit };
+    const route = { projectId: input.projectId, requestId: input.requestId, emit };
     this.routes.set(key, route);
+    this.notifyActivity();
     try {
       return await operation(chat, (event) => emit({ ...event, requestId: input.requestId }));
     } finally {
       this.routes.delete(key);
+      this.notifyActivity();
     }
   }
 
@@ -131,6 +165,7 @@ export class DesktopChatService {
         cancel = () => reject(new AppError("GENERATION_CANCELLED", "工具授权已取消。"));
         signal.addEventListener("abort", cancel, { once: true });
         this.pendingApprovals.set(request.requestId, { request, signal, resolve });
+        this.notifyActivity();
         route.emit({
           ...base,
           type: "tool-approval-requested",
@@ -142,6 +177,7 @@ export class DesktopChatService {
     } finally {
       signal.removeEventListener("abort", cancel);
       this.pendingApprovals.delete(request.requestId);
+      this.notifyActivity();
       route.emit({ ...base, type: "tool-approval-ended" });
     }
   }

@@ -20,15 +20,20 @@ afterEach(async () => {
 });
 
 describe("DesktopCredentialStore", () => {
-  it("persists only protected API key bytes and decrypts them after restart", async () => {
-    // Verify that the credential file never contains the plaintext API key.
+  it("persists only protected API key bytes and isolates providers by slot", async () => {
+    // Verify that encrypted credential files never contain plaintext and stay isolated per provider.
     const fixture = await createFixture();
     await fixture.store.saveApiKey("openai-compatible", "sk-private-value");
+    await fixture.store.saveApiKey("tavily-search", "tvly-secret-value");
 
-    expect((await readFile(fixture.credentialPath)).toString("utf8")).not.toContain(
-      "sk-private-value",
-    );
-    expect(await fixture.store.readApiKey()).toBe("sk-private-value");
+    const fileBytes = await readFile(path.join(fixture.credentialsDir, "openai-compatible.bin"));
+    expect(fileBytes.toString("utf8")).not.toContain("sk-private-value");
+    expect(await fixture.store.readApiKey("openai-compatible")).toBe("sk-private-value");
+    expect(await fixture.store.readApiKey("tavily-search")).toBe("tvly-secret-value");
+    expect(await fixture.store.readApiKey("unconfigured-provider")).toBeUndefined();
+
+    await fixture.store.deleteApiKey("tavily-search");
+    await expect(fixture.store.hasApiKey("tavily-search")).resolves.toBe(false);
   });
 
   it("refuses to persist when secure OS protection is unavailable", async () => {
@@ -40,15 +45,15 @@ describe("DesktopCredentialStore", () => {
     ).rejects.toMatchObject({
       code: "CONFIG_ERROR",
     });
-    await expect(fixture.store.hasApiKey()).resolves.toBe(false);
+    await expect(fixture.store.hasApiKey("openai-compatible")).resolves.toBe(false);
   });
 });
 
 async function createFixture(available = true): Promise<{
-  readonly credentialPath: string;
+  readonly credentialsDir: string;
   readonly store: DesktopCredentialStore;
 }> {
-  // Create an isolated credential path backed by reversible fake protection.
+  // Create an isolated credential directory backed by reversible fake protection.
   const root = await mkdtemp(path.join(tmpdir(), "cleodoc-credentials-"));
   temporaryDirectories.push(root);
   const protection: DesktopSecretProtection = {
@@ -59,6 +64,6 @@ async function createFixture(available = true): Promise<{
       shouldReEncrypt: false,
     }),
   };
-  const credentialPath = path.join(root, "api-key.bin");
-  return { credentialPath, store: new DesktopCredentialStore(credentialPath, protection) };
+  const credentialsDir = path.join(root, "credentials");
+  return { credentialsDir, store: new DesktopCredentialStore(credentialsDir, protection) };
 }

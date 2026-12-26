@@ -5,7 +5,7 @@ import { TEST_PROJECT_OPTIONS } from "../../../test/runtime-options.js";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 import { DocumentService } from "./document-service.js";
 import { ProjectService } from "./project-service.js";
 

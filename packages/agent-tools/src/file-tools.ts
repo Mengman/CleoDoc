@@ -6,7 +6,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { AppError, type SavedDocument } from "../../contracts/src/index.js";
+import { AppError, type SavedDocument } from "@cleodoc/contracts";
 import type { ApplicationApprovals, ToolAuthorizationExtension } from "./tool-authorization.js";
 import { guardTool, type ProjectToolContext } from "./guard-tool.js";
 
@@ -167,6 +167,7 @@ function createWrite(runtime: ProjectToolContext, approvals: ApplicationApproval
                   overwrite: true,
                   expectedContentHash: args.expectedContentHash,
                   signal,
+                  origin: "agent",
                 });
               },
             },
@@ -238,6 +239,7 @@ function createEdit(runtime: ProjectToolContext, approvals: ApplicationApprovals
                   overwrite: true,
                   expectedContentHash: args.expectedContentHash,
                   signal,
+                  origin: "agent",
                 });
               },
             },

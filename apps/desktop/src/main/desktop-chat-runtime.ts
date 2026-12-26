@@ -1,9 +1,6 @@
-import {
-  openProjectAgent,
-  type ProjectAgentOptions,
-} from "../../../../packages/agent/src/index.js";
-import type { ProjectDatabase } from "../../../../packages/database/src/index.js";
-import { ChatService, type ProjectRuntime } from "../../../../packages/project/src/index.js";
+import { openProjectAgent, type ProjectAgentOptions } from "@cleodoc/agent";
+import type { ProjectDatabase } from "@cleodoc/database";
+import { ChatService, type ProjectRuntime } from "@cleodoc/project";
 
 export async function openDesktopChat(
   runtime: ProjectRuntime<ProjectDatabase>,

@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "dependencies": {
     "@cleodoc/agent-tools": "0.1.0",
     "@cleodoc/config": "0.1.0",

@@ -5,7 +5,7 @@ import { TEST_PROJECT_OPTIONS } from "../../../test/runtime-options.js";
 
 import { afterEach, expect, it } from "vitest";
 
-import type { ProjectDatabase } from "../../database/src/index.js";
+import type { ProjectDatabase } from "@cleodoc/database";
 import { ProjectService } from "./project-service.js";
 
 const directories: string[] = [];

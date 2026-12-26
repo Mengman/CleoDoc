@@ -1,4 +1,4 @@
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 
 export function assertFloat32Vector(vector: Float32Array): void {
   if (vector.length === 0) {

@@ -10,8 +10,8 @@ import {
   TEST_DATABASE_OPTIONS,
   TEST_MATERIAL_OPTIONS,
 } from "../../../test/runtime-options.js";
-import { AppError } from "../../contracts/src/index.js";
-import { MaterialRepository, ProjectDatabase } from "../../database/src/index.js";
+import { AppError } from "@cleodoc/contracts";
+import { MaterialRepository, ProjectDatabase } from "@cleodoc/database";
 import { ProjectService } from "./index.js";
 
 const temporaryDirectories: string[] = [];

@@ -1,8 +1,8 @@
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 import type { ProjectDatabase } from "./project-database.js";
 
-import type { MaterialChunkContext } from "../../contracts/src/index.js";
-export type { MaterialChunkContext, MaterialContextChunk } from "../../contracts/src/index.js";
+import type { MaterialChunkContext } from "@cleodoc/contracts";
+export type { MaterialChunkContext, MaterialContextChunk } from "@cleodoc/contracts";
 
 interface SourceRow {
   title: string;

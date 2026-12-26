@@ -9,7 +9,7 @@ import {
   type Token,
 } from "node-llama-cpp";
 
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 import { formatEmbeddingInput } from "./embedding-model-definition.js";
 import { resolveEmbeddingLlamaOptions } from "./embedding-platform.js";
 import type {

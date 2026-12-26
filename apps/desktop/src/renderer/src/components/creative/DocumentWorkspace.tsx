@@ -11,6 +11,7 @@ export interface DocumentTab {
   readonly source: "manuscript" | "material";
   readonly reference: string;
   readonly content: string | null;
+  readonly revision?: string | null;
   readonly error: string | null;
 }
 

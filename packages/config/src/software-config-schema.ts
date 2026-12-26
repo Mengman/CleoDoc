@@ -21,9 +21,18 @@ export const modelCapabilitiesSchema = z
     path: ["reasoningEfforts"],
   });
 
+export const providerApiSchema = z.enum([
+  "openai-completions",
+  "openai-responses",
+  "anthropic-messages",
+  "google-generative-ai",
+]);
+export type ProviderApi = z.infer<typeof providerApiSchema>;
+
 const providerSchema = z
   .object({
     displayName: z.string().trim().min(1),
+    api: providerApiSchema.default("openai-completions"),
     baseUrl: z.url(),
     models: z.record(z.string().min(1), modelCapabilitiesSchema),
   })

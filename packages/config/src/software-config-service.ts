@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 import { parseDocument } from "yaml";
 import { z } from "zod";
 
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 import { resolveCleoDocHome } from "./config-paths.js";
 import { writeYamlAtomic } from "./yaml-file.js";
 import {
+  providerApiSchema,
   softwareConfigSchema,
   type SoftwareConfig,
   type SoftwareConfigLoadResult,
@@ -24,7 +25,6 @@ const USER_FIELD_SCHEMAS = new Map<string, z.ZodType>([
   ["llm.selectedModel", z.string().min(1).nullable()],
   ["llm.modelParameters.reasoningEnabled", z.boolean()],
   ["llm.modelParameters.reasoningEffort", z.enum(["low", "medium", "high"])],
-  ["llm.providers.openai-compatible.baseUrl", z.url()],
   ["llm.timeouts.connectionMs", positiveInteger],
   ["llm.timeouts.overallMs", positiveInteger],
   ["agent.maxToolRounds", positiveInteger],
@@ -260,7 +260,7 @@ function applyUserValues(
   // 3. Warn about optional invalid or unknown fields without changing model routing.
   for (const [key, value] of Object.entries(raw)) {
     const fieldPath = prefix === "" ? key : `${prefix}.${key}`;
-    const schema = USER_FIELD_SCHEMAS.get(fieldPath);
+    const schema = resolveUserFieldSchema(fieldPath, target);
     if (schema !== undefined) {
       const parsed = schema.safeParse(value);
       if (parsed.success) setPath(target, fieldPath, parsed.data);
@@ -271,11 +271,11 @@ function applyUserValues(
       else warnings.push({ path: fieldPath, message: "配置值无效，已使用软件默认值。" });
       continue;
     }
-    if (hasKnownChild(fieldPath) && isRecord(value)) {
+    if (hasKnownChild(fieldPath, target) && isRecord(value)) {
       applyUserValues(value, target, warnings, fieldPath);
       continue;
     }
-    if (hasKnownChild(fieldPath) && (fieldPath === "llm" || fieldPath.startsWith("llm.")))
+    if (hasKnownChild(fieldPath, target) && (fieldPath === "llm" || fieldPath.startsWith("llm.")))
       throw new AppError("CONFIG_ERROR", "模型配置结构无效，请修正后重试。");
     warnings.push({ path: fieldPath, message: "未知或不可覆盖的配置项，已忽略。" });
   }
@@ -308,7 +308,30 @@ function warnUnavailableSelection(config: SoftwareConfig, warnings: SoftwareConf
   }
 }
 
-function hasKnownChild(pathPrefix: string): boolean {
+function resolveUserFieldSchema(
+  fieldPath: string,
+  target: Record<string, unknown>,
+): z.ZodType | undefined {
+  // Resolve fixed leaf schemas and dynamic provider endpoint/protocol overrides.
+  const direct = USER_FIELD_SCHEMAS.get(fieldPath);
+  if (direct !== undefined) return direct;
+  const providerMatch = /^llm\.providers\.([^.]+)\.(baseUrl|api)$/u.exec(fieldPath);
+  if (providerMatch === null) return undefined;
+  const providerId = providerMatch[1]!;
+  const llm = isRecord(target.llm) ? target.llm : undefined;
+  const providers = llm !== undefined && isRecord(llm.providers) ? llm.providers : undefined;
+  if (providers === undefined || !isRecord(providers[providerId])) return undefined;
+  return providerMatch[2] === "baseUrl" ? z.url() : providerApiSchema;
+}
+
+function hasKnownChild(pathPrefix: string, target: Record<string, unknown>): boolean {
+  if (pathPrefix === "llm.providers") return true;
+  if (/^llm\.providers\.[^.]+$/u.test(pathPrefix)) {
+    const providerId = pathPrefix.slice("llm.providers.".length);
+    const llm = isRecord(target.llm) ? target.llm : undefined;
+    const providers = llm !== undefined && isRecord(llm.providers) ? llm.providers : undefined;
+    return providers !== undefined && isRecord(providers[providerId]);
+  }
   const prefix = `${pathPrefix}.`;
   return [...USER_FIELD_SCHEMAS.keys()].some((pathValue) => pathValue.startsWith(prefix));
 }

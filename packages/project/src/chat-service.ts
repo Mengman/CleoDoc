@@ -7,7 +7,7 @@ import {
   type SessionSummary,
   type SessionList,
   type SessionHistoryEntry,
-} from "../../contracts/src/index.js";
+} from "@cleodoc/contracts";
 import type { ProjectRuntime } from "./project-runtime.js";
 
 export class ChatService {

@@ -15,12 +15,12 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 
-import { ApplicationApprovals, createProjectTools } from "../packages/agent-tools/src/index.js";
+import { ApplicationApprovals, createProjectTools } from "@cleodoc/agent-tools";
 import { createPiSessionFixture } from "./pi-session-fixture.js";
-import { checkpointSession } from "../packages/agent/src/session-files.js";
-import { AppError, type ToolApprovalHandler } from "../packages/contracts/src/index.js";
-import type { ProjectDatabase } from "../packages/database/src/index.js";
-import { ProjectService, type ProjectRuntime } from "../packages/project/src/index.js";
+import { checkpointSession } from "@cleodoc/agent";
+import { AppError, type ToolApprovalHandler } from "@cleodoc/contracts";
+import type { ProjectDatabase } from "@cleodoc/database";
+import { ProjectService, type ProjectRuntime } from "@cleodoc/project";
 import { TEST_PROJECT_OPTIONS } from "./runtime-options.js";
 
 export async function createToolFixture(

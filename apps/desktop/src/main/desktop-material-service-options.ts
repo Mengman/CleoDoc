@@ -1,18 +1,17 @@
-import type { SoftwareConfig } from "../../../../packages/config/src/index.js";
-import type {
-  MaterialEmbeddingModel,
-  MaterialServiceOptions,
-} from "../../../../packages/material/src/index.js";
+import type { SoftwareConfig } from "@cleodoc/config";
+import type { MaterialEmbeddingModel, MaterialServiceOptions } from "@cleodoc/project";
 import {
+  EmbeddingWorkerHost,
   resolveEmbeddingModelDefinition,
   type ResolvedEmbeddingModelDefinition,
-} from "../../../../packages/rag/src/index.js";
+} from "@cleodoc/rag";
 
 export function createDesktopMaterialServiceOptions(
   config: SoftwareConfig,
   resourceRoot: string,
 ): MaterialServiceOptions {
-  // Create the existing material service configuration for desktop import tasks.
+  // Create the desktop material configuration backed by a persistent idle-evicting embedding worker.
+  const workerHost = new EmbeddingWorkerHost();
   return {
     maxImportBytes: config.materials.maxImportBytes,
     chunking: config.rag.chunking,
@@ -23,44 +22,38 @@ export function createDesktopMaterialServiceOptions(
       zh: createEmbeddingModel(
         resolveEmbeddingModelDefinition("zh", config.rag.embedding.models.zh, resourceRoot),
         config.gpuAcceleration,
+        workerHost,
       ),
       en: createEmbeddingModel(
         resolveEmbeddingModelDefinition("en", config.rag.embedding.models.en, resourceRoot),
         config.gpuAcceleration,
+        workerHost,
       ),
     },
+    close: () => workerHost.close(),
   };
 }
 
 function createEmbeddingModel(
   definition: ResolvedEmbeddingModelDefinition,
   gpuAcceleration: boolean,
+  workerHost: EmbeddingWorkerHost,
 ): MaterialEmbeddingModel {
-  // Adapt the local embedding runtime to the MaterialService model contract.
+  // Adapt the persistent worker embedding runtime to the MaterialService model contract.
   return {
     modelId: definition.modelId,
     modelName: definition.modelName,
     modelRevision: definition.revision,
     maxInputTokens: definition.maxInputTokens,
     async openTokenizer() {
-      const { NodeLlamaCppEmbeddingTokenizer } =
-        await import("../../../../packages/rag/src/node-llama-cpp-embedding.js");
+      const { NodeLlamaCppEmbeddingTokenizer } = await import("@cleodoc/rag");
       return await NodeLlamaCppEmbeddingTokenizer.open(definition, { gpuAcceleration });
     },
     async runEmbeddingTask(options) {
-      const { runEmbeddingWorkerTask } =
-        await import("../../../../packages/rag/src/embedding-worker-task.js");
-      await runEmbeddingWorkerTask({ definition, gpuAcceleration, ...options });
+      await workerHost.runBatch({ definition, gpuAcceleration, ...options });
     },
     async embedQuery(query) {
-      const { NodeLlamaCppEmbeddingRuntime } =
-        await import("../../../../packages/rag/src/node-llama-cpp-embedding.js");
-      const runtime = await NodeLlamaCppEmbeddingRuntime.open(definition, { gpuAcceleration });
-      try {
-        return await runtime.embedQuery(query);
-      } finally {
-        await runtime.dispose();
-      }
+      return await workerHost.embedQuery({ definition, gpuAcceleration, query });
     },
   };
 }

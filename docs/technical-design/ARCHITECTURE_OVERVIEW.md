@@ -8,13 +8,14 @@ CleoDoc 是模块化单体，按六边形架构组织项目业务、端口和技
 
 ```mermaid
 flowchart TB
-    desktop["Desktop：UI 与 IPC"] --> project["project：业务用例与生命周期"]
+    desktop["Desktop：UI / 声明式 IPC / Dialog 适配"] --> project["project：业务用例与生命周期"]
     tools["agent-tools：工具与授权"] --> project
     tools --> web["独立 Web 搜索与访问"]
-    project --> domain["专业能力：material / cdm / document-ingestion / rag"]
-    project --> ports["外部能力接口"]
-    ports --> agent["agent：pi SDK / 模型协议 / JSONL"]
-    ports --> storage["database / 文件适配 / 本地模型"]
+    project --> domain["纯领域与协议：document-ingestion / cdm / filesystem / contracts"]
+    project --> ports["外部能力端口：AgentSessions / MaterialCapabilities / ProjectStorage"]
+    ports --> agent["agent：pi SDK / 多协议模型路由 / JSONL"]
+    ports --> material["material：索引编排适配"]
+    material --> storage["database / rag (常驻可回收 EmbeddingWorkerHost)"]
     agent -->|"工具调用入口"| tools
 ```
 
@@ -48,6 +49,12 @@ pi-coding-agent 提供 Agent Loop、模型协议、原生 Session/JSONL、工具
 | [桌面 UI 结构](./DESKTOP_UI_STRUCTURE_DESIGN.md) | 导航、共享工作区、主题、状态与导入历史 | 当前结构 |
 | [CDM](./CDM_DOCUMENT_FORMAT_DESIGN.md) | 统一文档语义、Node ID、Schema 与引用 | 最小 Core 已实现；正式 v1 与作品迁移待完成 |
 | [文档处理](./文档处理设计.md) | 节点编辑、Draft、安全应用与精确统计 | 后续协议，实施前重新评审 |
+
+### 架构诊断与后续演进
+
+| 文档 | 负责说明 | 实现边界 |
+| --- | --- | --- |
+| [架构问题诊断与演进设计](./ARCHITECTURE_EVOLUTION_DESIGN.md) | 当前代码的五大架构瓶颈、目标分层与 Worker 方案、问题解决对照及分阶段落地顺序 | 五项架构基线已落地；后续功能阶段待实施 |
 
 产品目标见 [PRD](../PRD.md)，未完成范围见 [待办](../DEVELOPMENT_PLAN.md)，验证方式与发布门见 [发行验收](../RELEASE_VALIDATION.md)。
 
@@ -98,16 +105,16 @@ sequenceDiagram
 
 | 模块                     | 当前职责与源码                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop                  | Electron Main 负责装配技术适配器，Preload 暴露固定 IPC，React Renderer 展示状态。项目入口：[desktop-project-runtime.ts](../../apps/desktop/src/main/desktop-project-runtime.ts)。                                                                                                                                                                                                                                                                                                                                                  |
-| project                  | [ProjectService](../../packages/project/src/project-service.ts) 负责创建、打开、切换、关闭与显式数据库恢复；[ProjectRuntime](../../packages/project/src/project-runtime.ts) 持有已打开项目、任务取消和资源生命周期。                                                                                                                                                                                                                                                                                                                            |
-| project 内部用例         | [MaterialService](../../packages/project/src/material-service.ts) 集中导入、删除、改名、查询与索引编排；[DocumentService](../../packages/project/src/document-service.ts) 处理正文文件；[ProjectInstructions](../../packages/project/src/project-instructions.ts) 管理单份当前项目指令；[ChatService](../../packages/project/src/chat-service.ts) 集中 Session、发送、压缩、取消与指令刷新业务。                                                                                                                                                      |
-| agent                    | [PiSessions](../../packages/agent/src/pi-sessions.ts) 使用 pi SessionManager 管理原生身份、标题、归属、发现和恢复；[session-validation.ts](../../packages/agent/src/session-validation.ts) 严格预检 JSONL；[session-resources.ts](../../packages/agent/src/session-resources.ts) 提供原生受控资源加载器。[PiSessions](../../packages/agent/src/pi-sessions.ts) 与 [createConfiguredAgentSession](../../packages/agent/src/configured-agent-session.ts) 接入模型、受控工具和原生压缩；[session-history](../../packages/agent/src/session-history.ts) 投影当前分支的完整历史。一个 Map 管理每条 Session 的原生对象与运行状态，允许跨 Session 并行；没有新的自研 Loop。 |
-| agent-tools              | [集中工具入口](../../packages/agent-tools/src/index.ts) 提供原生文件与 RAG 定义；授权在最终 execute 入口执行，使用应用内批准缓存；业务调用 project。                                                                                                                                                                                                                                                                                                                                                                                         |
-| material                 | 资料规则、文件解码、Tokenizer/Embedding 索引能力；[createMaterialCapabilities](../../packages/material/src/material-capabilities.ts) 装配数据库与 RAG 适配器，供 project 注入使用。                                                                                                                                                                                                                                                                                                                                                          |
-| database                 | [ProjectDatabase](../../packages/database/src/project-database.ts) 绑定项目 ID，管理短事务、一致性备份和完整性检查；独立 SQLite 连接持有项目写锁；Repositories 只访问资料派生投影。                                                                                                                                                                                                                                                                                                                                                          |
-| document-ingestion / cdm | TXT、Markdown 解析与切片；CDM 是临时文档表达协议，尚未迁移作品事实格式。                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| rag                      | 本地 GGUF 模型、Embedding Worker、混合排序、去重和证据预算；database 提供 FTS5 与 sqlite-vec。                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| config                   | 软件 YAML、主题、凭据配置及系统指令文件选择；安装默认 system.md 与用户替代文件分离。                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Desktop | Electron Main 通过 [desktop-ipc-contracts.ts](../../apps/desktop/src/shared/desktop-ipc-contracts.ts) 与分域 `ipc-*.ts`、`desktop-dialogs.ts` 装配技术适配器，Preload 暴露声明式 Typed IPC，React Renderer 展示状态。项目入口：[desktop-project-runtime.ts](../../apps/desktop/src/main/desktop-project-runtime.ts)。 |
+| project | [ProjectService](../../packages/project/src/project-service.ts) 负责创建、打开、切换、关闭与显式数据库恢复；[ProjectRuntime](../../packages/project/src/project-runtime.ts) 持有已打开项目、任务取消和资源生命周期；零依赖 `material`、`database`、`rag` 或 `agent`。 |
+| project 内部用例 | [MaterialService](../../packages/project/src/material-service.ts) 集中导入、删除、改名、查询与索引编排；[DocumentService](../../packages/project/src/document-service.ts) 处理正文文件、版本校验与精准 `DocumentChangedEvent`；[ProjectInstructions](../../packages/project/src/project-instructions.ts) 管理单份当前项目指令；[ChatService](../../packages/project/src/chat-service.ts) 集中 Session、发送、压缩、取消与指令刷新业务。 |
+| agent | [PiSessions](../../packages/agent/src/pi-sessions.ts) 使用 pi SessionManager 管理原生身份、标题、归属、发现和恢复；[session-validation.ts](../../packages/agent/src/session-validation.ts) 严格预检 JSONL；[session-resources.ts](../../packages/agent/src/session-resources.ts) 提供原生受控资源加载器。[PiSessions](../../packages/agent/src/pi-sessions.ts) 与 [createConfiguredAgentSession](../../packages/agent/src/configured-agent-session.ts) 接入多协议模型、受控工具和原生压缩；[session-history](../../packages/agent/src/session-history.ts) 投影当前分支的完整历史。 |
+| agent-tools | [集中工具入口](../../packages/agent-tools/src/index.ts) 提供原生文件与 RAG 定义；授权在最终 execute 入口执行，使用应用内批准缓存；业务调用 project。 |
+| material | 实现 `MaterialCapabilities` 端口，装配数据库与 RAG 适配器，供 Desktop 注入 `project` 使用；[createMaterialCapabilities](../../packages/material/src/material-capabilities.ts)。 |
+| database | [ProjectDatabase](../../packages/database/src/project-database.ts) 绑定项目 ID，管理短事务、一致性备份和完整性检查；独立 SQLite 连接持有项目写锁；Repositories 只访问资料派生投影。 |
+| document-ingestion / cdm | TXT、Markdown 解析与切片；[packages/cdm](../../packages/cdm/src/index.ts) 已提供 `draft-1` Schema 与 [operations.ts](../../packages/cdm/src/operations.ts) 节点级纯函数操作引擎，尚未迁移作品事实格式。 |
+| rag | 本地 GGUF 模型、常驻闲置可回收 [EmbeddingWorkerHost](../../packages/rag/src/embedding-worker-host.ts)、混合排序、去重和证据预算；database 提供 FTS5 与 sqlite-vec。 |
+| config | 软件 YAML、主题、多槽位凭据配置及系统指令文件选择；安装默认 system.md 与用户替代文件分离。 |
 | contracts / filesystem   | 公共 Schema、类型、稳定错误；共享路径边界与原子文件保存。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 project 的生产源码不依赖 Electron、具体数据库或 pi SDK。Desktop 通过 ProjectService 的端口注入存储、写锁、资料适配与宿主服务。PiSessions 属于 agent 技术适配器，直接使用原生 SessionManager 并复用 AgentSession；项目文件检查由 session-files.ts 函数提供。它在宿主服务中装配，随项目取消和关闭；业务 Chat/Session 用例归属 project。

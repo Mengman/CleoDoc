@@ -1,7 +1,7 @@
-import { AppError, type MaterialSourceLanguage } from "../../contracts/src/index.js";
+import { AppError, type MaterialSourceLanguage } from "@cleodoc/contracts";
 import type { ChunkTokenizer } from "@cleodoc/document-ingestion";
 
-import type { DisposableChunkTokenizer, MaterialTokenizerModel } from "./material-types.js";
+import type { DisposableChunkTokenizer, MaterialTokenizerModel } from "@cleodoc/project";
 
 export class MaterialTokenizerPool {
   private readonly opened = new Map<MaterialSourceLanguage, Promise<DisposableChunkTokenizer>>();

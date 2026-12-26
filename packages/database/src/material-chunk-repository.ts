@@ -5,8 +5,8 @@ import type {
   MaterialSearchFilter,
   MaterialSourceIndexStatus,
   RetrievedChunk,
-} from "../../contracts/src/index.js";
-import { AppError } from "../../contracts/src/index.js";
+} from "@cleodoc/contracts";
+import { AppError } from "@cleodoc/contracts";
 import type { ProjectDatabase } from "./project-database.js";
 
 export interface MaterialChunkWrite {

@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 import { backup, DatabaseSync } from "node:sqlite";
 
 import { z } from "zod";
-import { resolveInsideProject } from "../../filesystem/src/index.js";
-import { AppError } from "../../contracts/src/index.js";
+import { resolveInsideProject } from "@cleodoc/filesystem";
+import { AppError } from "@cleodoc/contracts";
 import { CURRENT_SCHEMA_SQL, CURRENT_SCHEMA_VERSION } from "./current-schema.js";
 
 type DatabaseOperation<T> = (database: DatabaseSync) => T;

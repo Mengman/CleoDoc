@@ -3,8 +3,8 @@ import {
   type ExtensionFactory,
   type SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { AppError } from "../../contracts/src/index.js";
-import type { AgentRunInput } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
+import type { AgentRunInput } from "@cleodoc/contracts";
 
 export async function createSessionResourceLoader(options: {
   readonly cwd: string;
@@ -30,8 +30,11 @@ export async function createSessionResourceLoader(options: {
     noContextFiles: true,
     systemPromptOverride: () => options.getInstructions().system,
     appendSystemPromptOverride: () => {
-      const project = options.getInstructions().project;
-      return project === "" ? [] : [project];
+      const { project, skills } = options.getInstructions();
+      return [
+        ...(project === "" ? [] : [project]),
+        ...(skills ?? []).filter((skill) => skill.trim() !== ""),
+      ];
     },
   });
   await loader.reload();

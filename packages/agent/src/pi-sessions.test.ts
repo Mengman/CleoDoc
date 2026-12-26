@@ -4,7 +4,7 @@ import path from "node:path";
 import { fauxAssistantMessage, fauxToolCall, fauxThinking, fauxText } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createChatFixture, type ChatFixture } from "../../../test/pi-chat-fixture.js";
-import type { ChatEvent } from "../../contracts/src/index.js";
+import type { ChatEvent } from "@cleodoc/contracts";
 
 const fixtures: ChatFixture[] = [];
 afterEach(async () => {

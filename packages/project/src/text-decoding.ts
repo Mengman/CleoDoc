@@ -1,6 +1,6 @@
 import { TextDecoder } from "node:util";
 
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 
 export type MaterialInputEncoding = "utf-8" | "gb18030";
 

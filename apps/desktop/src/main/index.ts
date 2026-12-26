@@ -10,7 +10,7 @@ import {
   readSystemInstructions,
   initializeSoftwareConfig,
   type AppThemePreference,
-} from "../../../../packages/config/src/index.js";
+} from "@cleodoc/config";
 import { DesktopCredentialStore } from "./desktop-credential-store.js";
 import { openDesktopChat } from "./desktop-chat-runtime.js";
 import { DesktopChatService } from "./desktop-chat-service.js";
@@ -97,7 +97,7 @@ async function startDesktop(): Promise<void> {
   let themePreference = appState.themePreference;
   let currentTheme = resolveDesktopTheme(themePreference);
   const credentialStore = new DesktopCredentialStore(
-    path.join(path.dirname(getSoftwareUserConfigPath()), "credentials", "openai-compatible.bin"),
+    path.join(path.dirname(getSoftwareUserConfigPath()), "credentials"),
     {
       isAvailable: async () => {
         const available = await safeStorage.isAsyncEncryptionAvailable();

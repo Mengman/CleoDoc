@@ -2,8 +2,8 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 
-import { AppError } from "../../contracts/src/index.js";
-import type { ProjectRuntime } from "../../project/src/index.js";
+import { AppError } from "@cleodoc/contracts";
+import type { ProjectRuntime } from "@cleodoc/project";
 import type { ApplicationApprovals, ToolAuthorizationExtension } from "./tool-authorization.js";
 
 export type ProjectToolContext = Pick<

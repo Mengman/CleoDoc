@@ -3,17 +3,17 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { createDesktopMaterialServiceOptions } from "../apps/desktop/src/main/desktop-material-service-options.js";
-import { ApplicationApprovals, createProjectTools } from "../packages/agent-tools/src/index.js";
-import { PiSessions } from "../packages/agent/src/index.js";
+import { ApplicationApprovals, createProjectTools } from "@cleodoc/agent-tools";
+import { PiSessions } from "@cleodoc/agent";
 import {
   initializeSoftwareConfig,
   readSystemInstructions,
   SoftwareConfigService,
-} from "../packages/config/src/index.js";
-import { AppError } from "../packages/contracts/src/index.js";
-import { acquireProjectWriteLock, ProjectDatabase } from "../packages/database/src/index.js";
-import { createMaterialCapabilities } from "../packages/material/src/index.js";
-import { ChatService, ProjectService } from "../packages/project/src/index.js";
+} from "@cleodoc/config";
+import { AppError } from "@cleodoc/contracts";
+import { acquireProjectWriteLock, ProjectDatabase } from "@cleodoc/database";
+import { createMaterialCapabilities } from "@cleodoc/material";
+import { ChatService, ProjectService } from "@cleodoc/project";
 
 async function validate(): Promise<void> {
   // Exercise the production adapters against explicitly configured remote and local models.

@@ -6,8 +6,8 @@ import {
   type ToolDefinition,
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
-import type { AgentRunInput } from "../../contracts/src/index.js";
-import { AppError } from "../../contracts/src/index.js";
+import type { AgentRunInput } from "@cleodoc/contracts";
+import { AppError } from "@cleodoc/contracts";
 import { createPiModel, type PiModelOptions } from "./pi-model.js";
 import { createSessionResourceLoader } from "./session-resources.js";
 

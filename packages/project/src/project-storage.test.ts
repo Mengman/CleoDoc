@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { TEST_PROJECT_OPTIONS } from "../../../test/runtime-options.js";
-import { createMaterialCapabilities } from "../../material/src/index.js";
+import { createMaterialCapabilities } from "@cleodoc/material";
 import { ProjectService } from "./project-service.js";
 
 const directories: string[] = [];

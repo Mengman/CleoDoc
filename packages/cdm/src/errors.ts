@@ -1,6 +1,11 @@
 import type { CdmValidationIssue } from "./types.js";
 
-export type CdmErrorCode = "CDM_XML_INVALID" | "CDM_SCHEMA_INVALID" | "CDM_ID_GENERATION_FAILED";
+export type CdmErrorCode =
+  | "CDM_XML_INVALID"
+  | "CDM_SCHEMA_INVALID"
+  | "CDM_ID_GENERATION_FAILED"
+  | "CDM_NODE_NOT_FOUND"
+  | "CDM_OPERATION_INVALID";
 
 export class CdmError extends Error {
   readonly code: CdmErrorCode;

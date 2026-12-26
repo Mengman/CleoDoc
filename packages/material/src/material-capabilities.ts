@@ -1,49 +1,11 @@
-import type { MaterialChunkContext, MaterialSource } from "../../contracts/src/index.js";
+import type { MaterialCapabilities } from "@cleodoc/project";
+import type { MaterialServiceOptions } from "@cleodoc/project";
 import {
   MaterialContextRepository,
   MaterialRepository,
   type ProjectDatabase,
-} from "../../database/src/index.js";
+} from "@cleodoc/database";
 import { MaterialIndexer } from "./material-indexer.js";
-import type { MaterialServiceOptions } from "./material-types.js";
-
-export interface MaterialSourceStore {
-  list(): MaterialSource[];
-  get(id: string): MaterialSource | null;
-  findByTitle(title: string): MaterialSource | null;
-  findByContentHash(hash: string): MaterialSource | null;
-  upsert(source: MaterialSource): Promise<void>;
-  remove(id: string): Promise<void>;
-  synchronize(sources: readonly MaterialSource[]): Promise<void>;
-}
-
-export interface MaterialCapabilities {
-  readonly repository: MaterialSourceStore;
-  readonly contextRepository: {
-    read(
-      projectId: string,
-      sourceId: string,
-      chunkId: string,
-      before: number,
-      after: number,
-    ): MaterialChunkContext;
-  };
-  readonly indexer: Pick<
-    MaterialIndexer,
-    | "markOutdated"
-    | "chunk"
-    | "replace"
-    | "search"
-    | "searchVector"
-    | "searchSemantic"
-    | "searchHybrid"
-    | "listStatus"
-    | "rebuild"
-    | "rebuildFts"
-    | "embed"
-  >;
-  close(): Promise<void>;
-}
 
 export function createMaterialCapabilities(
   project: { readonly root: string; readonly manifest: { readonly id: string } },
@@ -64,6 +26,12 @@ export function createMaterialCapabilities(
     repository: new MaterialRepository(database),
     contextRepository: new MaterialContextRepository(database),
     indexer,
-    close: () => indexer.close(),
+    async close() {
+      try {
+        await indexer.close();
+      } finally {
+        await options.close?.();
+      }
+    },
   };
 }

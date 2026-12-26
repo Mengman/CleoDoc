@@ -6,7 +6,7 @@ import {
   type ToolDefinition,
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
-import type { SoftwareConfig } from "../../config/src/index.js";
+import type { SoftwareConfig } from "@cleodoc/config";
 import {
   AppError,
   type AgentSessions,
@@ -16,8 +16,8 @@ import {
   type SessionSummary,
   type SessionList,
   type SessionHistoryEntry,
-} from "../../contracts/src/index.js";
-import { resolveInsideProject } from "../../filesystem/src/index.js";
+} from "@cleodoc/contracts";
+import { resolveInsideProject } from "@cleodoc/filesystem";
 import { checkpointSession, hasConversation, scanSessionFiles } from "./session-files.js";
 import { projectSessionHistory, summarizeSession } from "./session-history.js";
 import { createConfiguredAgentSession } from "./configured-agent-session.js";
@@ -405,10 +405,14 @@ export class PiSessions implements AgentSessions {
       config,
     });
     const instructions = cached.runState!.input!.instructions;
+    const expectedAppend = [
+      ...(instructions.project === "" ? [] : [instructions.project]),
+      ...(instructions.skills ?? []).filter((skill) => skill.trim() !== ""),
+    ];
     if (
       agent.resourceLoader.getSystemPrompt() !== instructions.system ||
       JSON.stringify(agent.resourceLoader.getAppendSystemPrompt()) !==
-        JSON.stringify(instructions.project === "" ? [] : [instructions.project])
+        JSON.stringify(expectedAppend)
     )
       await agent.reload();
     agent.settingsManager.applyOverrides({

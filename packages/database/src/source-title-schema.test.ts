@@ -6,8 +6,8 @@ import { TEST_PROJECT_OPTIONS } from "../../../test/runtime-options.js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { TEST_DATABASE_OPTIONS } from "../../../test/runtime-options.js";
-import type { MaterialSource } from "../../contracts/src/index.js";
-import { ProjectService } from "../../project/src/index.js";
+import type { MaterialSource } from "@cleodoc/contracts";
+import { ProjectService } from "@cleodoc/project";
 import { MaterialRepository } from "./material-repository.js";
 import { ProjectDatabase } from "./project-database.js";
 

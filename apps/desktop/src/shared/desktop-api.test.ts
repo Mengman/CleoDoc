@@ -22,6 +22,8 @@ import {
   materialImportProgressEventSchema,
   cleanupMaterialImportInputSchema,
   cleanupMaterialImportResultSchema,
+  documentChangedEventSchema,
+  projectActivityEventSchema,
   renameDesktopMaterialInputSchema,
   resolveDesktopToolApprovalInputSchema,
   saveDesktopLlmApiSettingsInputSchema,
@@ -120,6 +122,8 @@ describe("desktop manuscript document schemas", () => {
     // 2. Reject document wrappers and generated document identifiers.
     // 3. Reject absolute, traversing, or unsupported manuscript paths in responses.
     const relativePath = "manuscript/第一卷/第一章.md";
+    const projectId = "6e564f20-70ec-4a3d-b820-54299948635d";
+    const revision = "a".repeat(64);
     expect(
       manuscriptListResultSchema.parse({
         outcome: "success",
@@ -131,14 +135,37 @@ describe("desktop manuscript document schemas", () => {
         outcome: "success",
         relativePath,
         content: "# 第一章\n",
+        revision,
       }),
-    ).toMatchObject({ outcome: "success", content: "# 第一章\n" });
+    ).toMatchObject({ outcome: "success", content: "# 第一章\n", revision });
     expect(
       manuscriptDocumentsChangedEventSchema.parse({
         outcome: "success",
+        projectId,
         documents: [relativePath],
       }),
-    ).toEqual({ outcome: "success", documents: [relativePath] });
+    ).toEqual({ outcome: "success", projectId, documents: [relativePath] });
+    expect(
+      documentChangedEventSchema.parse({
+        projectId,
+        relativePath,
+        revision,
+        origin: "agent",
+      }),
+    ).toEqual({ projectId, relativePath, revision, origin: "agent" });
+    expect(
+      projectActivityEventSchema.parse({
+        projectId,
+        activeChatCount: 1,
+        pendingApprovalCount: 0,
+        materialImporting: false,
+      }),
+    ).toEqual({
+      projectId,
+      activeChatCount: 1,
+      pendingApprovalCount: 0,
+      materialImporting: false,
+    });
 
     expect(() =>
       manuscriptListResultSchema.parse({

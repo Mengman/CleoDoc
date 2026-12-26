@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 import { ProjectInstructions } from "./project-instructions.js";
 import { DocumentService } from "./document-service.js";
 import type { MaterialService } from "./material-service.js";
@@ -40,7 +40,7 @@ export class ProjectRuntime<
     private readonly writeLock: { close(): Promise<void> },
   ) {
     this.instructions = new ProjectInstructions(project.root);
-    this.documents = new DocumentService(project.root);
+    this.documents = new DocumentService(project.root, project.manifest.id);
   }
 
   get services(): TServices | undefined {

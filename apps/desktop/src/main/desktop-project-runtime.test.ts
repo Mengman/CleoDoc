@@ -5,11 +5,10 @@ import { openTestMaterialService, TEST_PROJECT_OPTIONS } from "../../../../test/
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { AppStateService } from "../../../../packages/config/src/index.js";
-import { AppError } from "../../../../packages/contracts/src/index.js";
-import type { MaterialServiceOptions } from "../../../../packages/material/src/material-types.js";
-import type { ProjectDatabase } from "../../../../packages/database/src/index.js";
-import { ProjectService } from "../../../../packages/project/src/index.js";
+import { AppStateService } from "@cleodoc/config";
+import { AppError } from "@cleodoc/contracts";
+import type { ProjectDatabase } from "@cleodoc/database";
+import { ProjectService, type MaterialServiceOptions } from "@cleodoc/project";
 import {
   createTestMaterialOptions,
   TEST_DATABASE_OPTIONS,
@@ -118,6 +117,7 @@ describe("DesktopProjectRuntime", () => {
     );
     expect(firstEvent).toEqual({
       outcome: "success",
+      projectId: first.manifest.id,
       documents: ["manuscript/chapter-001.md"],
     });
 
@@ -138,6 +138,7 @@ describe("DesktopProjectRuntime", () => {
     );
     expect(secondEvent).toEqual({
       outcome: "success",
+      projectId: second.manifest.id,
       documents: ["manuscript/current.txt"],
     });
     expect(

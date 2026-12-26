@@ -10,9 +10,9 @@
 
 ## 技术设计
 
-[技术设计总览与索引](./technical-design/ARCHITECTURE_OVERVIEW.md) 是技术阅读入口，包含整体架构、project 业务切片、资料处理与事件流程、源码映射，以及各领域专题索引。
+[技术设计总览与索引](./technical-design/ARCHITECTURE_OVERVIEW.md) 是技术阅读入口，包含整体架构、project 业务切片、资料处理与事件流程、源码映射，以及各领域专题索引。当前代码的架构瓶颈诊断、目标架构改造方案及问题解决对照见 [架构问题诊断与演进设计](./technical-design/ARCHITECTURE_EVOLUTION_DESIGN.md)。
 
-所有技术设计集中于 `technical-design/`，包括 Session、工具授权、Desktop 接入、数据存储、本地 RAG、配置、UI 与后续文档协议。
+所有技术设计集中于 `technical-design/`，包括 Session、工具授权、Desktop 接入、数据存储、本地 RAG、配置、UI、后续文档协议与架构演进设计。
 
 ## 验证与测量
 

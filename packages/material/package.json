@@ -3,8 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "dependencies": {
+    "@cleodoc/contracts": "0.1.0",
+    "@cleodoc/database": "0.1.0",
     "@cleodoc/document-ingestion": "0.1.0",
-    "@cleodoc/filesystem": "0.1.0"
+    "@cleodoc/filesystem": "0.1.0",
+    "@cleodoc/project": "0.1.0",
+    "@cleodoc/rag": "0.1.0"
   }
 }

@@ -7,7 +7,7 @@ import {
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 
 export function providerFailure(message = ""): AppError {
   // Classify upstream failures without forwarding raw bodies, addresses or credentials.

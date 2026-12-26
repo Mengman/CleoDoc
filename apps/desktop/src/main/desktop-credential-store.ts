@@ -1,7 +1,7 @@
 import { access, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 
-import { AppError } from "../../../../packages/contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 
 export interface DesktopSecretProtection {
   readonly isAvailable: () => Promise<boolean>;
@@ -11,9 +11,11 @@ export interface DesktopSecretProtection {
   ) => Promise<{ readonly result: string; readonly shouldReEncrypt: boolean }>;
 }
 
+const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+
 export class DesktopCredentialStore {
   constructor(
-    private readonly credentialPath: string,
+    private readonly credentialsDirectory: string,
     private readonly protection: DesktopSecretProtection,
   ) {}
 
@@ -25,23 +27,24 @@ export class DesktopCredentialStore {
     return this.isAvailable();
   }
 
-  async hasApiKey(): Promise<boolean> {
-    return access(this.credentialPath).then(
+  async hasApiKey(providerId = "openai-compatible"): Promise<boolean> {
+    const target = this.resolveCredentialPath(providerId);
+    return access(target).then(
       () => true,
       () => false,
     );
   }
 
-  async saveApiKey(_providerId: string, apiKey: string): Promise<void> {
+  async saveApiKey(providerId: string, apiKey: string): Promise<void> {
+    const target = this.resolveCredentialPath(providerId);
     const encrypted = await this.encryptApiKey(apiKey);
-    await writeBufferAtomic(this.credentialPath, encrypted);
+    await writeBufferAtomic(target, encrypted);
   }
 
   async readApiKey(providerId = "openai-compatible"): Promise<string | undefined> {
-    // Decrypt the supported provider key and refresh ciphertext after OS key rotation.
-    if (providerId !== "openai-compatible")
-      throw new AppError("CONFIG_ERROR", "当前桌面凭据存储仅支持 OpenAI-compatible 供应商。");
-    const encrypted = await readFile(this.credentialPath).catch((error: NodeJS.ErrnoException) => {
+    // Decrypt the requested provider key and refresh ciphertext after OS key rotation.
+    const target = this.resolveCredentialPath(providerId);
+    const encrypted = await readFile(target).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return undefined;
       throw new AppError("IO_ERROR", "无法读取已保存的 API Key。", { cause: error });
     });
@@ -49,12 +52,24 @@ export class DesktopCredentialStore {
     try {
       const decrypted = await this.protection.decrypt(encrypted);
       if (decrypted.shouldReEncrypt) {
-        await this.saveApiKey("openai-compatible", decrypted.result);
+        await this.saveApiKey(providerId, decrypted.result);
       }
       return decrypted.result;
     } catch (error) {
       throw new AppError("CONFIG_ERROR", "无法解密已保存的 API Key。", { cause: error });
     }
+  }
+
+  async deleteApiKey(providerId: string): Promise<void> {
+    const target = this.resolveCredentialPath(providerId);
+    await rm(target, { force: true });
+  }
+
+  private resolveCredentialPath(providerId: string): string {
+    if (!PROVIDER_ID_PATTERN.test(providerId)) {
+      throw new AppError("CONFIG_ERROR", "供应商凭据标识无效。");
+    }
+    return path.join(this.credentialsDirectory, `${providerId}.bin`);
   }
 
   private async encryptApiKey(apiKey: string): Promise<Buffer> {

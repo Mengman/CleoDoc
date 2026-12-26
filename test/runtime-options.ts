@@ -2,14 +2,15 @@ import {
   acquireProjectWriteLock,
   recoverProjectDatabase,
   ProjectDatabase,
-} from "../packages/database/src/index.js";
-import { createMaterialCapabilities } from "../packages/material/src/material-capabilities.js";
-import type {
-  MaterialEmbeddingModel,
-  MaterialEmbeddingTaskOptions,
-  MaterialServiceOptions,
-} from "../packages/material/src/material-types.js";
-import { MaterialService, ProjectService } from "../packages/project/src/index.js";
+} from "@cleodoc/database";
+import { createMaterialCapabilities } from "@cleodoc/material";
+import {
+  MaterialService,
+  ProjectService,
+  type MaterialEmbeddingModel,
+  type MaterialEmbeddingTaskOptions,
+  type MaterialServiceOptions,
+} from "@cleodoc/project";
 
 export const TEST_PROJECT_ID = "00000000-0000-4000-8000-000000000001";
 export const TEST_DATABASE_OPTIONS = { busyTimeoutMs: 5_000, projectId: TEST_PROJECT_ID } as const;

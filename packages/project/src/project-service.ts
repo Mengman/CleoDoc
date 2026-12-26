@@ -2,17 +2,12 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 
-import type { ProjectManifest, ProjectStatus } from "../../contracts/src/index.js";
-import { AppError, projectManifestSchema } from "../../contracts/src/index.js";
-import {
-  resolveInsideProject,
-  writeFileAtomic,
-  writeJsonAtomic,
-} from "../../filesystem/src/index.js";
+import type { ProjectManifest, ProjectStatus } from "@cleodoc/contracts";
+import { AppError, projectManifestSchema } from "@cleodoc/contracts";
+import { resolveInsideProject, writeFileAtomic, writeJsonAtomic } from "@cleodoc/filesystem";
 import { DocumentService } from "./document-service.js";
 import { ProjectInstructions } from "./project-instructions.js";
-import type { MaterialCapabilities } from "../../material/src/material-capabilities.js";
-import type { MaterialServiceOptions } from "../../material/src/material-types.js";
+import type { MaterialCapabilities, MaterialServiceOptions } from "./material-ports.js";
 import { MaterialService } from "./material-service.js";
 import { ProjectRuntime, type ProjectRuntimeServices } from "./project-runtime.js";
 
@@ -235,7 +230,10 @@ export class ProjectService<
         root: project.root,
         manifest: project.manifest,
         database: healthy ? "ok" : "corrupt",
-        documentCount: (await new DocumentService(project.root).list()).length,
+        documentCount: await new DocumentService(
+          project.root,
+          project.manifest.id,
+        ).countReadableDocuments(),
       };
     });
   }

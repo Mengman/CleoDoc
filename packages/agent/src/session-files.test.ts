@@ -4,7 +4,7 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import { createChatFixture, type ChatFixture } from "../../../test/pi-chat-fixture.js";
-import { readSystemInstructions, SoftwareConfigService } from "../../config/src/index.js";
+import { readSystemInstructions, SoftwareConfigService } from "@cleodoc/config";
 import { createPiSessionFixture } from "../../../test/pi-session-fixture.js";
 import { checkpointSession, scanSessionFiles } from "./session-files.js";
 

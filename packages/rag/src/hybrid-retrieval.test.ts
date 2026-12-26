@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { RetrievedChunk } from "../../contracts/src/index.js";
+import type { RetrievedChunk } from "@cleodoc/contracts";
 import { fuseAndSelectHybridResults } from "./hybrid-retrieval.js";
 
 describe("hybrid retrieval", () => {

@@ -1,22 +1,23 @@
 import path from "node:path";
 
-import { AppStateService } from "../../../../packages/config/src/index.js";
-import { AppError, asAppError } from "../../../../packages/contracts/src/index.js";
+import { AppStateService } from "@cleodoc/config";
+import { AppError, asAppError } from "@cleodoc/contracts";
 import {
   acquireProjectWriteLock,
   recoverProjectDatabase,
   ProjectDatabase,
-} from "../../../../packages/database/src/index.js";
-import { createMaterialCapabilities } from "../../../../packages/material/src/index.js";
-import type { MaterialServiceOptions } from "../../../../packages/material/src/material-types.js";
+} from "@cleodoc/database";
+import { createMaterialCapabilities } from "@cleodoc/material";
 import {
   type ProjectRuntime,
   type ChatService,
+  type DocumentChangedEvent,
   ProjectService,
   type MaterialImportWithIndexResult,
+  type MaterialServiceOptions,
   type ProjectTask,
   type ProjectTaskContext,
-} from "../../../../packages/project/src/index.js";
+} from "@cleodoc/project";
 import {
   desktopProjectStateSchema,
   type DesktopProjectState,
@@ -49,9 +50,13 @@ export interface DesktopProjectRuntimeOptions {
 export class DesktopProjectRuntime {
   private readonly appStateService: AppStateService;
   private readonly projectService: ProjectService<ProjectDatabase, DesktopProjectServices>;
-  private materialImportListener: ((event: MaterialImportProgressEvent) => void) | undefined;
-  private manuscriptDocumentsChangedListener:
-    ((event: ManuscriptDocumentsChangedEvent) => void) | undefined;
+  private readonly materialImportListeners = new Set<
+    (event: MaterialImportProgressEvent) => void
+  >();
+  private readonly manuscriptDocumentsChangedListeners = new Set<
+    (event: ManuscriptDocumentsChangedEvent) => void
+  >();
+  private readonly documentChangedListeners = new Set<(event: DocumentChangedEvent) => void>();
 
   constructor(private readonly options: DesktopProjectRuntimeOptions) {
     // Inject technical adapters and window-state persistence into the project lifecycle.
@@ -168,18 +173,22 @@ export class DesktopProjectRuntime {
   onManuscriptDocumentsChanged(
     listener: (event: ManuscriptDocumentsChangedEvent) => void,
   ): () => void {
-    // Register the single-window manuscript listener and return its disposer.
-    this.manuscriptDocumentsChangedListener = listener;
+    this.manuscriptDocumentsChangedListeners.add(listener);
     return () => {
-      if (this.manuscriptDocumentsChangedListener === listener) {
-        this.manuscriptDocumentsChangedListener = undefined;
-      }
+      this.manuscriptDocumentsChangedListeners.delete(listener);
+    };
+  }
+
+  onDocumentChanged(listener: (event: DocumentChangedEvent) => void): () => void {
+    this.documentChangedListeners.add(listener);
+    return () => {
+      this.documentChangedListeners.delete(listener);
     };
   }
 
   listMaterials() {
     const active = this.requireActiveProject();
-    return active.startTask(() => active.materials.list()).promise;
+    return active.startTask(async () => active.materials.list()).promise;
   }
 
   readMaterial(title: string) {
@@ -203,9 +212,9 @@ export class DesktopProjectRuntime {
   }
 
   onMaterialImportProgress(listener: (event: MaterialImportProgressEvent) => void): () => void {
-    this.materialImportListener = listener;
+    this.materialImportListeners.add(listener);
     return () => {
-      if (this.materialImportListener === listener) this.materialImportListener = undefined;
+      this.materialImportListeners.delete(listener);
     };
   }
 
@@ -232,61 +241,73 @@ export class DesktopProjectRuntime {
   private publishState(runtime: ActiveProject): DesktopProjectState {
     // Publish an initial watcher failure after the project becomes active.
     const error = runtime.services!.watcherError;
-    if (error !== undefined)
-      this.manuscriptDocumentsChangedListener?.({
+    if (error !== undefined) {
+      const event: ManuscriptDocumentsChangedEvent = {
         outcome: "error",
+        projectId: runtime.project.manifest.id,
         error: toDesktopOperationError(error),
-      });
+      };
+      for (const listener of this.manuscriptDocumentsChangedListeners) listener(event);
+    }
     return this.getState();
   }
 
   private async createProjectServices(runtime: ActiveProject): Promise<DesktopProjectServices> {
     // Bind window notifications to the project prepared by ProjectService.
-    // 1. Use the supplied runtime to read initial document projections.
-    // 2. Subscribe to material history and manuscript changes for the active runtime only.
+    // 1. Count readable manuscript paths without reading file contents.
+    // 2. Subscribe to material history, document mutations, and manuscript directory changes.
     // 3. Return host resource cleanup, releasing subscriptions if preparation fails.
     let unsubscribeImports = (): void => undefined;
+    let unsubscribeDocumentChanges = (): void => undefined;
     let stopManuscriptWatcher = (): void => undefined;
     let chat: ChatService | undefined;
+    const projectId = runtime.project.manifest.id;
     try {
       chat = await this.options.openChat?.(runtime);
-      const [documents, paths] = await Promise.all([
-        runtime.documents.list(),
-        runtime.documents.listReadableDocumentPaths(),
-      ]);
+      const paths = await runtime.documents.listReadableDocumentPaths();
       unsubscribeImports = runtime.materials.importHistory.subscribe((event) => {
-        if (this.activeProject === runtime) this.materialImportListener?.(event);
+        if (this.activeProject !== runtime) return;
+        for (const listener of this.materialImportListeners) listener(event);
+      });
+      unsubscribeDocumentChanges = runtime.documents.onDocumentChanged((event) => {
+        if (this.activeProject !== runtime || runtime.signal.aborted) return;
+        for (const listener of this.documentChangedListeners) listener(event);
       });
       let watcherError: unknown;
       try {
         stopManuscriptWatcher = await runtime.documents.watchReadableDocumentPaths(
           paths,
-          (paths) => {
+          (nextPaths) => {
             if (this.activeProject !== runtime || runtime.signal.aborted) return;
-            this.manuscriptDocumentsChangedListener?.({
+            const event: ManuscriptDocumentsChangedEvent = {
               outcome: "success",
-              documents: [...paths],
-            });
+              projectId,
+              documents: [...nextPaths],
+            };
+            for (const listener of this.manuscriptDocumentsChangedListeners) listener(event);
           },
           (error) => {
             if (this.activeProject !== runtime || runtime.signal.aborted) return;
-            this.manuscriptDocumentsChangedListener?.({
+            const event: ManuscriptDocumentsChangedEvent = {
               outcome: "error",
+              projectId,
               error: toDesktopOperationError(error),
-            });
+            };
+            for (const listener of this.manuscriptDocumentsChangedListeners) listener(event);
           },
         );
       } catch (error) {
         watcherError = error;
       }
       return {
-        documentCount: documents.length,
+        documentCount: paths.length,
         chat,
         ...(watcherError === undefined ? {} : { watcherError }),
         async close() {
           // Release native sessions even if watcher cleanup fails.
           try {
             unsubscribeImports();
+            unsubscribeDocumentChanges();
             stopManuscriptWatcher();
           } finally {
             await chat?.close();
@@ -295,6 +316,7 @@ export class DesktopProjectRuntime {
       };
     } catch (error) {
       unsubscribeImports();
+      unsubscribeDocumentChanges();
       stopManuscriptWatcher();
       await chat?.close();
       throw error;

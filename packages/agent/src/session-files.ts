@@ -6,8 +6,8 @@ import type {
   SessionHeader,
   FileEntry,
 } from "@earendil-works/pi-coding-agent";
-import { AppError } from "../../contracts/src/index.js";
-import { resolveInsideProject } from "../../filesystem/src/index.js";
+import { AppError } from "@cleodoc/contracts";
+import { resolveInsideProject } from "@cleodoc/filesystem";
 import { validateSessionFile } from "./session-validation.js";
 
 export interface SessionFileProblem {

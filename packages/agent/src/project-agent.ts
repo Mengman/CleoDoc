@@ -6,7 +6,7 @@ import {
   WEB_ACCESS_TOOL_NAMES,
   type ApplicationApprovals,
   type ProjectToolContext,
-} from "../../agent-tools/src/index.js";
+} from "@cleodoc/agent-tools";
 import { PiSessions, type PiSessionsOptions } from "./pi-sessions.js";
 
 export interface ProjectAgentOptions extends Pick<

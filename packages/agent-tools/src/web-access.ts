@@ -5,9 +5,9 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type, type TSchema } from "typebox";
-import type { SoftwareConfig } from "../../config/src/index.js";
-import { AppError } from "../../contracts/src/index.js";
-import { writeJsonAtomic } from "../../filesystem/src/index.js";
+import type { SoftwareConfig } from "@cleodoc/config";
+import { AppError } from "@cleodoc/contracts";
+import { writeJsonAtomic } from "@cleodoc/filesystem";
 import { guardTool, type ProjectToolContext } from "./guard-tool.js";
 import type { ApplicationApprovals } from "./tool-authorization.js";
 

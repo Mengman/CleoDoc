@@ -36,7 +36,7 @@ export function WorksSidebar({
       return () => undefined;
     }
     const unsubscribe = window.cleodoc.onManuscriptDocumentsChanged((result) => {
-      if (!active) return;
+      if (!active || result.projectId !== projectId) return;
       receivedChange = true;
       setLoading(false);
       if (result.outcome === "error") setError(result.error.message);

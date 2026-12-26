@@ -1,15 +1,20 @@
 import type {
   ChunkDocumentOptions,
   ChunkTokenizer,
+  ChunkedDocument,
   LanguageDetectionOptions,
+  ParsedDocument,
 } from "@cleodoc/document-ingestion";
 import type {
   HybridRetrievalResult,
+  MaterialChunkContext,
+  MaterialSource,
   MaterialSourceIndexStatus,
   MaterialSourceLanguage,
   RetrievalFilter,
+  RetrievedChunk,
   VectorSearchHit,
-} from "../../contracts/src/index.js";
+} from "@cleodoc/contracts";
 import type { MaterialInputEncoding } from "./text-decoding.js";
 
 interface MaterialMetadataOptions {
@@ -141,6 +146,18 @@ export interface MaterialRetrievalOptions {
 
 export type MaterialHybridSearchResult = HybridRetrievalResult;
 
+export interface MaterialIndexRebuildFailure {
+  readonly sourceId: string;
+  readonly title: string;
+  readonly errorCode: string;
+  readonly message: string;
+}
+
+export interface MaterialIndexRebuildResult {
+  readonly indexedCount: number;
+  readonly failed: readonly MaterialIndexRebuildFailure[];
+}
+
 export interface MaterialServiceOptions {
   readonly maxImportBytes: number;
   readonly chunking: ChunkDocumentOptions;
@@ -148,4 +165,63 @@ export interface MaterialServiceOptions {
   readonly embeddingChunkBatchSize: number;
   readonly retrieval: MaterialRetrievalOptions;
   readonly embeddingModels: Readonly<Record<"zh" | "en", MaterialEmbeddingModel>>;
+  readonly close?: () => Promise<void>;
+}
+
+export interface MaterialSourceStore {
+  list(): MaterialSource[];
+  get(id: string): MaterialSource | null;
+  findByTitle(title: string): MaterialSource | null;
+  findByContentHash(hash: string): MaterialSource | null;
+  upsert(source: MaterialSource): Promise<void>;
+  remove(id: string): Promise<void>;
+  synchronize(sources: readonly MaterialSource[]): Promise<void>;
+}
+
+export interface MaterialIndexerPort {
+  markOutdated(sources: readonly MaterialSource[]): Promise<void>;
+  chunk(
+    language: MaterialSourceLanguage,
+    parsedDocument: ParsedDocument,
+    sourceContent: string,
+  ): Promise<ChunkedDocument>;
+  replace(
+    source: MaterialSource,
+    parsedDocument: ParsedDocument,
+    chunkedDocument: ChunkedDocument,
+  ): Promise<void>;
+  search(query: string, limit?: number): RetrievedChunk[];
+  searchVector(
+    language: MaterialSourceLanguage,
+    query: Float32Array,
+    limit?: number,
+    filter?: RetrievalFilter,
+  ): Promise<readonly VectorSearchHit[]>;
+  searchSemantic(query: string, limit?: number): Promise<MaterialSemanticSearchResult>;
+  searchHybrid(
+    query: string,
+    options?: MaterialHybridSearchOptions,
+  ): Promise<MaterialHybridSearchResult>;
+  listStatus(sources: readonly MaterialSource[]): MaterialIndexDiagnostic[];
+  rebuild(
+    sources: readonly MaterialSource[],
+    readContent: (source: MaterialSource) => Promise<string>,
+  ): Promise<MaterialIndexRebuildResult>;
+  rebuildFts(): Promise<void>;
+  embed(options?: MaterialEmbeddingIndexOptions): Promise<MaterialEmbeddingIndexResult>;
+}
+
+export interface MaterialCapabilities {
+  readonly repository: MaterialSourceStore;
+  readonly contextRepository: {
+    read(
+      projectId: string,
+      sourceId: string,
+      chunkId: string,
+      before: number,
+      after: number,
+    ): MaterialChunkContext;
+  };
+  readonly indexer: MaterialIndexerPort;
+  close(): Promise<void>;
 }

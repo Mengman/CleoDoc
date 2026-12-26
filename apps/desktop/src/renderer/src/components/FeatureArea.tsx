@@ -55,16 +55,13 @@ export function FeatureArea({
 
   useEffect(
     () =>
-      window.cleodoc.onChatMessageEvent((event) => {
-        // Reload visible manuscript facts when a file mutation settles in this project.
-        if (
-          event.projectId !== projectId ||
-          event.type !== "tool-end" ||
-          !["write", "edit"].includes(event.toolName)
-        )
-          return;
-        for (const tab of documentsRef.current.tabs)
-          if (tab.source === "manuscript") readDocument(event.projectId, tab);
+      window.cleodoc.onDocumentChanged((event) => {
+        // Reload only the matching open manuscript tab when a committed document mutation arrives.
+        if (event.projectId !== projectId) return;
+        const targetTab = documentsRef.current.tabs.find(
+          (tab) => tab.source === "manuscript" && tab.reference === event.relativePath,
+        );
+        if (targetTab !== undefined) readDocument(event.projectId, targetTab);
       }),
     [projectId],
   );
@@ -198,7 +195,11 @@ export function FeatureArea({
             ...current,
             tabs: current.tabs.map((item) =>
               documentTabKey(item) === documentTabKey(tab)
-                ? { ...item, content: result.content }
+                ? {
+                    ...item,
+                    content: result.content,
+                    revision: "revision" in result ? result.revision : null,
+                  }
                 : item,
             ),
           },

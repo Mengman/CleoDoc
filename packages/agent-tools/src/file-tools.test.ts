@@ -10,7 +10,7 @@ import {
   resultText,
   type ToolFixture,
 } from "../../../test/agent-tools-fixture.js";
-import * as files from "../../filesystem/src/index.js";
+import * as files from "@cleodoc/filesystem";
 
 const fixtures: ToolFixture[] = [];
 afterEach(async () => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fauxAssistantMessage, fauxToolCall, type JsonObject } from "@earendil-works/pi-ai";
-import type { SessionHistoryMessage } from "../packages/contracts/src/index.js";
+import type { SessionHistoryMessage } from "@cleodoc/contracts";
 import { createDesktopChatFixture, type DesktopChatFixture } from "../test/desktop-chat-fixture.js";
 
 async function main(): Promise<void> {

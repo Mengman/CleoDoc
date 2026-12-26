@@ -14,8 +14,8 @@ import {
   type ExtensionFactory,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type { AgentRunInput } from "../packages/contracts/src/index.js";
-import { createSessionResourceLoader } from "../packages/agent/src/session-resources.js";
+import type { AgentRunInput } from "@cleodoc/contracts";
+import { createSessionResourceLoader } from "@cleodoc/agent";
 
 export interface PiSessionFixture {
   readonly session: AgentSession;

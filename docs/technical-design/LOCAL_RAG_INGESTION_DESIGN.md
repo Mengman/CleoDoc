@@ -144,7 +144,7 @@ en → BAAI/bge-small-en-v1.5
 
 ### 4.2 Tokenizer 与 Token 切片
 
-Embedding 模型使用 GGUF 格式并由 `node-llama-cpp` 加载。同一个 GGUF 同时提供 Tokenizer 和 Embedding 推理：只执行切片时可以使用 `vocabOnly: true`；生成向量时在 Worker 中完整加载一次模型，并在整个任务中复用。主线程按 `chunkBatchSize` 分批投递和接收 Chunk，但当前公开 API 仍在同一 Worker 内逐个推理；这里的任务批次不是 llama.cpp Token Batch 或多输入模型 Batch。不得为每个 Chunk 重复加载模型。
+Embedding 模型使用 GGUF 格式并由 `node-llama-cpp` 加载。同一个 GGUF 同时提供 Tokenizer 和 Embedding 推理：切片时按需使用 `vocabOnly: true` 分词器；查询向量（`embedQuery`）与批量向量化（`runBatch`）统一由常驻且闲置自动卸载的 `EmbeddingWorkerHost` 在 Worker Thread 中执行，保持当前模型在连续检索与导入期间处于预热状态，闲置超时（默认 5 分钟）或关闭项目时自动释放。不得为每个 Chunk 重复加载模型，也不在主线程执行向量推理。
 
 运行时优先使用发行的预编译绑定。顶层软件配置 `gpuAcceleration` 是 CleoDoc 所有 GPU 能力共用的全局开关：关闭时，Windows、Linux 和 Intel macOS 选择 CPU 绑定；Apple Silicon 因发行包只提供 ARM64 Metal 绑定而选择 `metal`，但模型加载仍设置 `gpuLayers: 0`，不启用 GPU 模型层推理。开启时，完整 Embedding Runtime 与 `vocabOnly` Tokenizer 都向 `node-llama-cpp` 传入 `gpu: "auto"` 和 `gpuLayers: "auto"`，由运行库根据当前平台、可用预编译绑定和硬件自动选择。
 

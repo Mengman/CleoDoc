@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
-import { AppError } from "../../contracts/src/index.js";
-import { resolveInsideProject } from "../../filesystem/src/index.js";
+import { AppError } from "@cleodoc/contracts";
+import { resolveInsideProject } from "@cleodoc/filesystem";
 
 export async function acquireProjectWriteLock(root: string): Promise<{ close(): Promise<void> }> {
   // Hold an operating-system-backed SQLite lock for the entire writable runtime.

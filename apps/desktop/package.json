@@ -2,5 +2,16 @@
   "name": "@cleodoc/desktop",
   "version": "0.2.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@cleodoc/agent": "0.1.0",
+    "@cleodoc/agent-tools": "0.1.0",
+    "@cleodoc/config": "0.1.0",
+    "@cleodoc/contracts": "0.1.0",
+    "@cleodoc/database": "0.1.0",
+    "@cleodoc/material": "0.1.0",
+    "@cleodoc/project": "0.1.0",
+    "@cleodoc/rag": "0.1.0",
+    "zod": "^4.0.17"
+  }
 }

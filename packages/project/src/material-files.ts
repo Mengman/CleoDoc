@@ -1,8 +1,8 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { TextDecoder } from "node:util";
 
-import { AppError } from "../../contracts/src/index.js";
-import { resolveInsideProject } from "../../filesystem/src/index.js";
+import { AppError } from "@cleodoc/contracts";
+import { resolveInsideProject } from "@cleodoc/filesystem";
 import { decodeMaterialText, type MaterialInputEncoding } from "./text-decoding.js";
 
 export async function ensureMaterialDirectories(projectRoot: string): Promise<void> {

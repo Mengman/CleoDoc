@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-import { AppError } from "../../contracts/src/index.js";
-import { resolveInsideProject, writeFileAtomic } from "../../filesystem/src/index.js";
+import { AppError } from "@cleodoc/contracts";
+import { resolveInsideProject, writeFileAtomic } from "@cleodoc/filesystem";
 
 export interface InstructionSnapshot {
   readonly content: string;

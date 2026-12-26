@@ -5,5 +5,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cleodoc/contracts": "0.1.0",
+    "yaml": "^2.9.0",
+    "zod": "^4.0.17"
   }
 }

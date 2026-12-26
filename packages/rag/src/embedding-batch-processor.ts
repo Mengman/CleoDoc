@@ -1,4 +1,4 @@
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 import type {
   EmbeddingChunkInput,
   EmbeddingChunkResult,

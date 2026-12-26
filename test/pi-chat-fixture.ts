@@ -10,16 +10,16 @@ import {
   type Model,
   type Api,
 } from "@earendil-works/pi-ai";
-import { ApplicationApprovals, createProjectTools } from "../packages/agent-tools/src/index.js";
-import { PiSessions } from "../packages/agent/src/index.js";
+import { ApplicationApprovals, createProjectTools } from "@cleodoc/agent-tools";
+import { PiSessions } from "@cleodoc/agent";
 import {
   SoftwareConfigService,
   readSystemInstructions,
   type SoftwareConfig,
-} from "../packages/config/src/index.js";
-import type { ToolApprovalHandler } from "../packages/contracts/src/index.js";
-import type { ProjectDatabase } from "../packages/database/src/index.js";
-import { ChatService, ProjectService } from "../packages/project/src/index.js";
+} from "@cleodoc/config";
+import type { ToolApprovalHandler } from "@cleodoc/contracts";
+import type { ProjectDatabase } from "@cleodoc/database";
+import { ChatService, ProjectService } from "@cleodoc/project";
 import { TEST_PROJECT_OPTIONS } from "./runtime-options.js";
 
 export async function createChatFixture(
@@ -44,6 +44,7 @@ export async function createChatFixture(
   config.llm.providers = {
     "openai-compatible": {
       displayName: "M4 test provider",
+      api: "openai-completions",
       baseUrl: "http://127.0.0.1:1/v1",
       models: {
         writer: {

@@ -5,7 +5,7 @@ import {
   type ToolApprovalChoice,
   type ToolApprovalHandler,
   type ToolApprovalRequest,
-} from "../../contracts/src/index.js";
+} from "@cleodoc/contracts";
 
 export interface ToolAuthorizationExtension<Args = unknown> {
   readonly args: Args;

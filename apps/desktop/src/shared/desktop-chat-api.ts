@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { operationErrorSchema } from "../../../../packages/contracts/src/index.js";
+import { operationErrorSchema } from "@cleodoc/contracts";
 
 export const desktopProjectChatInputSchema = z.object({ projectId: z.uuid() }).strict();
 export const desktopSessionInputSchema = desktopProjectChatInputSchema

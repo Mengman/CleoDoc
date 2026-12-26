@@ -25,7 +25,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p apps/desktop/src/renderer/tsconfig.json --noEmit",
     "validate:agent:real-model": "tsx scripts/validate-agent-real-model.ts",
     "validate:desktop:interaction": "npm run desktop:build && node scripts/validate-desktop-interaction.mjs",
     "validate:web:live": "tsx scripts/validate-web-live.ts",

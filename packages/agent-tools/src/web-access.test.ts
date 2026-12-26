@@ -9,7 +9,7 @@ import {
   createDesktopChatFixture,
   type DesktopChatFixture,
 } from "../../../test/desktop-chat-fixture.js";
-import type { SessionHistoryMessage } from "../../contracts/src/index.js";
+import type { SessionHistoryMessage } from "@cleodoc/contracts";
 
 const PAGE = "https://93.184.216.34/article";
 const TEXT = "灯塔守卫在暴风雨前发现了一封信。".repeat(300);

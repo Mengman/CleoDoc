@@ -1,8 +1,5 @@
-import {
-  getSoftwareConfig,
-  saveOpenAiCompatibleSoftwareConfig,
-} from "../../../../packages/config/src/index.js";
-import { AppError } from "../../../../packages/contracts/src/index.js";
+import { getSoftwareConfig, saveOpenAiCompatibleSoftwareConfig } from "@cleodoc/config";
+import { AppError } from "@cleodoc/contracts";
 import type { DesktopCredentialStore } from "./desktop-credential-store.js";
 import type {
   DesktopLlmApiSettings,
@@ -29,8 +26,11 @@ export class DesktopLlmSettingsService {
         "当前桌面设置仅支持已明确选择的 OpenAI-compatible 供应商。",
       );
     const available = await this.credentials.isAvailable();
-    const configured = await this.credentials.hasApiKey();
-    const key = available && configured ? await this.credentials.readApiKey() : undefined;
+    const configured = await this.credentials.hasApiKey(config.llm.selectedProvider);
+    const key =
+      available && configured
+        ? await this.credentials.readApiKey(config.llm.selectedProvider)
+        : undefined;
     return {
       baseUrl: provider.baseUrl,
       modelName: config.llm.selectedModel,

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { type FileEntry, type SessionHeader } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 
-import { AppError } from "../../contracts/src/index.js";
+import { AppError } from "@cleodoc/contracts";
 
 const headerSchema = z.object({
   type: z.literal("session"),

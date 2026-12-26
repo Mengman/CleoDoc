@@ -1,4 +1,7 @@
-import { streamSimple as streamOpenAI } from "@earendil-works/pi-ai/api/openai-completions";
+import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
+import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import type { ThinkingLevel, StreamFn } from "@earendil-works/pi-agent-core";
 import {
   InMemoryCredentialStore,
@@ -8,8 +11,8 @@ import {
 } from "@earendil-works/pi-ai";
 import { ModelRuntime, type ProviderConfig } from "@earendil-works/pi-coding-agent";
 
-import type { SoftwareConfig } from "../../config/src/index.js";
-import { AppError } from "../../contracts/src/index.js";
+import type { ProviderApi, SoftwareConfig } from "@cleodoc/config";
+import { AppError } from "@cleodoc/contracts";
 import { sanitizePiStreamErrors } from "./pi-stream-errors.js";
 
 export interface PiModel {
@@ -70,13 +73,10 @@ export async function configurePiModel(
   if (compaction.reserveTokens + compaction.keepRecentTokens >= configured.contextWindowTokens)
     throw new AppError("CONFIG_ERROR", "压缩预留与保留 Token 总量需要小于所选模型上下文窗口。");
   const apiKey = await readProviderKey(options.readApiKey, providerId);
-  const source: StreamFn =
-    options.streamSimple ??
-    ((model, context, streamOptions) =>
-      streamOpenAI(model as Model<"openai-completions">, context, streamOptions));
+  const source: StreamFn = options.streamSimple ?? resolveProtocolStream(provider.api);
   runtime.registerProvider(providerId, {
     name: provider.displayName,
-    api: "openai-completions",
+    api: provider.api,
     baseUrl: provider.baseUrl,
     streamSimple: sanitizePiStreamErrors(source),
     models: [
@@ -117,4 +117,18 @@ export async function readProviderKey(
   if (apiKey === undefined || apiKey.trim() === "")
     throw new AppError("PROVIDER_AUTH_ERROR", "请先为所选供应商设置 API Key。");
   return apiKey;
+}
+
+function resolveProtocolStream(api: ProviderApi): StreamFn {
+  // Route each configured provider to its matching pi-ai protocol stream implementation.
+  switch (api) {
+    case "openai-completions":
+      return openAICompletionsApi().streamSimple as StreamFn;
+    case "openai-responses":
+      return openAIResponsesApi().streamSimple as StreamFn;
+    case "anthropic-messages":
+      return anthropicMessagesApi().streamSimple as StreamFn;
+    case "google-generative-ai":
+      return googleGenerativeAIApi().streamSimple as StreamFn;
+  }
 }

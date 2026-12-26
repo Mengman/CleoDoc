@@ -6,7 +6,7 @@ import { openTestMaterialService, TEST_PROJECT_OPTIONS } from "../../../test/run
 import { afterEach, describe, expect, it } from "vitest";
 
 import { TEST_DATABASE_OPTIONS, TEST_MATERIAL_OPTIONS } from "../../../test/runtime-options.js";
-import { ProjectDatabase } from "../../database/src/index.js";
+import { ProjectDatabase } from "@cleodoc/database";
 import { ProjectService } from "./index.js";
 
 const temporaryDirectories: string[] = [];

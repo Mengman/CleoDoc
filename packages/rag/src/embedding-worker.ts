@@ -1,6 +1,6 @@
 import { parentPort } from "node:worker_threads";
 
-import { asAppError } from "../../contracts/src/index.js";
+import { asAppError } from "@cleodoc/contracts";
 import { processEmbeddingBatch } from "./embedding-batch-processor.js";
 import type {
   EmbeddingWorkerRequest,
@@ -12,20 +12,25 @@ import { NodeLlamaCppEmbeddingRuntime } from "./node-llama-cpp-embedding.js";
 if (parentPort === null) throw new Error("Embedding Worker 必须在 Worker Thread 中运行。");
 
 let runtime: NodeLlamaCppEmbeddingRuntime | null = null;
-let totalChunks = 0;
-let completedChunks = 0;
+let operationTail: Promise<void> = Promise.resolve();
 
 parentPort.on("message", (message: EmbeddingWorkerRequest) => {
-  void handleMessage(message).catch((error: unknown) => {
-    postMessage({ type: "error", error: serializeError(error) });
-  });
+  operationTail = operationTail.then(() =>
+    handleMessage(message).catch((error: unknown) => {
+      postMessage({ type: "error", error: serializeError(error) });
+    }),
+  );
 });
 
 async function handleMessage(message: EmbeddingWorkerRequest): Promise<void> {
+  // Execute worker commands sequentially while keeping the active GGUF runtime warm.
+  // 1. Dispose any previously loaded runtime before opening a new model definition.
+  // 2. Process batch document embeddings or single query embeddings using the warm runtime.
+  // 3. Release native resources cleanly when disposed.
   switch (message.type) {
     case "initialize":
-      totalChunks = message.totalChunks;
-      completedChunks = 0;
+      await runtime?.dispose();
+      runtime = null;
       runtime = await NodeLlamaCppEmbeddingRuntime.open(message.definition, {
         gpuAcceleration: message.gpuAcceleration,
       });
@@ -36,11 +41,10 @@ async function handleMessage(message: EmbeddingWorkerRequest): Promise<void> {
       const results = await processEmbeddingBatch({
         runtime,
         chunks: message.chunks,
-        completedBeforeBatch: completedChunks,
-        totalChunks,
+        completedBeforeBatch: message.completedBeforeBatch,
+        totalChunks: message.totalChunks,
         onProgress: (progress) => postMessage({ type: "progress", ...progress }),
       });
-      completedChunks += results.length;
       const response: EmbeddingWorkerResponse = {
         type: "batch_complete",
         batchId: message.batchId,
@@ -50,6 +54,17 @@ async function handleMessage(message: EmbeddingWorkerRequest): Promise<void> {
         response,
         results.map((result) => result.vector.buffer as ArrayBuffer),
       );
+      return;
+    }
+    case "embed_query": {
+      if (runtime === null) throw new Error("Embedding Worker 尚未初始化。");
+      const result = await runtime.embedQuery(message.query);
+      const response: EmbeddingWorkerResponse = {
+        type: "query_complete",
+        queryId: message.queryId,
+        result,
+      };
+      parentPort!.postMessage(response, [result.vector.buffer as ArrayBuffer]);
       return;
     }
     case "dispose":

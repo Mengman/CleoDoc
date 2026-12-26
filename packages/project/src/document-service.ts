@@ -3,13 +3,9 @@ import { watch } from "node:fs";
 import { lstat, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
-import type { DocumentSummary, SavedDocument } from "../../contracts/src/index.js";
-import { AppError } from "../../contracts/src/index.js";
-import {
-  resolveInsideProject,
-  toPortablePath,
-  writeFileAtomic,
-} from "../../filesystem/src/index.js";
+import type { DocumentSummary, SavedDocument } from "@cleodoc/contracts";
+import { AppError } from "@cleodoc/contracts";
+import { resolveInsideProject, toPortablePath, writeFileAtomic } from "@cleodoc/filesystem";
 
 const MARKDOWN_DOCUMENT_EXTENSIONS = new Set([".md"]);
 const READABLE_DOCUMENT_EXTENSIONS = new Set([".md", ".txt"]);
@@ -19,12 +15,35 @@ export interface SaveDocumentOptions {
   readonly overwrite?: boolean;
   readonly expectedContentHash?: string | null;
   readonly signal?: AbortSignal;
+  readonly origin?: DocumentChangedEvent["origin"];
+}
+
+export interface DocumentChangedEvent {
+  readonly projectId: string;
+  readonly relativePath: string;
+  readonly revision: string;
+  readonly origin: "editor" | "agent" | "system";
 }
 
 export class DocumentService {
   private readonly writeTails = new Map<string, Promise<void>>();
+  private readonly changeListeners = new Set<(event: DocumentChangedEvent) => void>();
   private registrationTail: Promise<void> = Promise.resolve();
-  constructor(private readonly projectRoot: string) {}
+  constructor(
+    private readonly projectRoot: string,
+    private readonly projectId = "",
+  ) {}
+
+  onDocumentChanged(listener: (event: DocumentChangedEvent) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  }
+
+  async countReadableDocuments(): Promise<number> {
+    return (await this.listReadableDocumentPaths()).length;
+  }
 
   async list(): Promise<DocumentSummary[]> {
     return this.listDocuments(MARKDOWN_DOCUMENT_EXTENSIONS);
@@ -135,10 +154,12 @@ export class DocumentService {
         { cause: error },
       );
     });
-    return {
+    const saved: SavedDocument = {
       ...createSummary(resolved.relativePath, content, metadata.mtime.toISOString()),
       created: existing === null,
     };
+    this.emitDocumentChanged(resolved.relativePath, saved.contentHash, options.origin ?? "system");
+    return saved;
   }
 
   private async assertRevision(
@@ -157,14 +178,38 @@ export class DocumentService {
       throw new AppError("DOCUMENT_CONFLICT", "文档已变化，请重新读取后再保存。");
   }
 
-  delete(relativePath: string): Promise<DocumentSummary> {
+  delete(
+    relativePath: string,
+    origin: DocumentChangedEvent["origin"] = "system",
+  ): Promise<DocumentSummary> {
     // Serialize removal with other document mutations.
     return this.enqueueWrite(relativePath, async () => {
       const document = await this.read(relativePath);
       const resolved = await resolveInsideProject(this.projectRoot, document.summary.relativePath);
       await rm(resolved.absolutePath);
+      this.emitDocumentChanged(document.summary.relativePath, "", origin);
       return document.summary;
     });
+  }
+
+  private emitDocumentChanged(
+    relativePath: string,
+    revision: string,
+    origin: DocumentChangedEvent["origin"],
+  ): void {
+    const event: DocumentChangedEvent = {
+      projectId: this.projectId,
+      relativePath,
+      revision,
+      origin,
+    };
+    for (const listener of this.changeListeners) {
+      try {
+        listener(event);
+      } catch {
+        /* UI observers cannot interrupt document persistence. */
+      }
+    }
   }
 
   private async enqueueWrite<T>(relativePath: string, operation: () => Promise<T>): Promise<T> {

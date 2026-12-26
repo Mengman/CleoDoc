@@ -1,5 +1,5 @@
-import type { MaterialSource } from "../../contracts/src/index.js";
-import { AppError } from "../../contracts/src/index.js";
+import type { MaterialSource } from "@cleodoc/contracts";
+import { AppError } from "@cleodoc/contracts";
 import type { ProjectDatabase } from "./project-database.js";
 
 interface SourceRow {

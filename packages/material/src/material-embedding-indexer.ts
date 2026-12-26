@@ -1,17 +1,17 @@
 import { performance } from "node:perf_hooks";
 
-import { AppError, type MaterialSourceLanguage } from "../../contracts/src/index.js";
+import { AppError, type MaterialSourceLanguage } from "@cleodoc/contracts";
 import {
   ChunkEmbeddingRepository,
   type PendingChunkEmbedding,
   type ProjectDatabase,
-} from "../../database/src/index.js";
+} from "@cleodoc/database";
 import type {
   MaterialEmbeddingIndexOptions,
   MaterialEmbeddingIndexResult,
   MaterialEmbeddingModel,
   MaterialEmbeddingModelResult,
-} from "./material-types.js";
+} from "@cleodoc/project";
 
 export class MaterialEmbeddingIndexer {
   private readonly repository: ChunkEmbeddingRepository;

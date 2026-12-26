@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 
-import { AppError, materialSourceSchema, type MaterialSource } from "../../contracts/src/index.js";
+import { AppError, materialSourceSchema, type MaterialSource } from "@cleodoc/contracts";
 
 export function materialFormatFromPath(filePath: string): MaterialSource["format"] {
   const extension = path.extname(path.basename(filePath).trim()).toLowerCase();
@@ -11,7 +11,7 @@ export function materialFormatFromPath(filePath: string): MaterialSource["format
   if (extension === ".md" || extension === ".markdown") {
     return "markdown";
   }
-  throw new AppError("VALIDATION_ERROR", "步骤 5 仅支持 TXT、MD 和 Markdown 文件。");
+  throw new AppError("VALIDATION_ERROR", "仅支持 TXT、MD 和 Markdown 文件。");
 }
 
 export function assertMaterialContent(content: string, maxImportBytes: number): void {

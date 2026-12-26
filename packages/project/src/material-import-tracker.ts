@@ -4,7 +4,7 @@ import type {
   MaterialImportProgressEvent,
   MaterialImportTask,
   MaterialImportTaskStage,
-} from "../../contracts/src/index.js";
+} from "@cleodoc/contracts";
 
 const maximumTrackedImports = 50;
 

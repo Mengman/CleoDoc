@@ -2,12 +2,14 @@ import { Loader as LoaderIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 export interface StatusBarProps {
+  readonly activityLabel?: string | null;
   readonly importStatusLabel?: string | null;
   readonly importsExpanded?: boolean;
   readonly onToggleMaterialImports?: () => void;
 }
 
 export function StatusBar({
+  activityLabel = null,
   importStatusLabel = null,
   importsExpanded = false,
   onToggleMaterialImports = () => undefined,
@@ -25,6 +27,11 @@ export function StatusBar({
         <i className="size-1.5 rounded-full bg-success" />
         就绪
       </span>
+      {activityLabel === null ? undefined : (
+        <span className="inline-flex items-center gap-1.5 text-[10px] text-primary-foreground/90">
+          {activityLabel}
+        </span>
+      )}
       {importStatusLabel === null ? undefined : (
         <button
           type="button"

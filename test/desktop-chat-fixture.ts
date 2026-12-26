@@ -5,13 +5,9 @@ import path from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { createFauxCore } from "@earendil-works/pi-ai";
 import { TEST_MATERIAL_OPTIONS } from "./runtime-options.js";
-import {
-  AppStateService,
-  SoftwareConfigService,
-  type SoftwareConfig,
-} from "../packages/config/src/index.js";
-import type { ProjectRuntime } from "../packages/project/src/index.js";
-import type { ProjectDatabase } from "../packages/database/src/index.js";
+import { AppStateService, SoftwareConfigService, type SoftwareConfig } from "@cleodoc/config";
+import type { ProjectRuntime } from "@cleodoc/project";
+import type { ProjectDatabase } from "@cleodoc/database";
 import type { SendDesktopChatMessageInput } from "../apps/desktop/src/shared/desktop-api.js";
 import { DesktopProjectRuntime } from "../apps/desktop/src/main/desktop-project-runtime.js";
 import { DesktopChatService } from "../apps/desktop/src/main/desktop-chat-service.js";

@@ -19,7 +19,7 @@ import {
   operationErrorSchema as desktopOperationErrorSchema,
   materialImportTaskSchema,
   type MaterialImportProgressEvent,
-} from "../../../../packages/contracts/src/index.js";
+} from "@cleodoc/contracts";
 export {
   operationErrorSchema as desktopOperationErrorSchema,
   materialImportProgressEventSchema,
@@ -30,7 +30,7 @@ export {
   type MaterialImportTask,
   type MaterialImportTaskStage,
   type MaterialImportTaskStatus,
-} from "../../../../packages/contracts/src/index.js";
+} from "@cleodoc/contracts";
 
 export const desktopChannels = {
   getRuntimeInfo: "desktop:get-runtime-info",
@@ -46,6 +46,8 @@ export const desktopChannels = {
   projectStateChanged: "desktop:project-state-changed",
   listManuscriptDocuments: "desktop:list-manuscript-documents",
   manuscriptDocumentsChanged: "desktop:manuscript-documents-changed",
+  documentChanged: "desktop:document-changed",
+  projectActivityChanged: "desktop:project-activity-changed",
   listMaterials: "desktop:list-materials",
   readMaterial: "desktop:read-material",
   chooseAndImportMaterial: "desktop:choose-and-import-material",
@@ -161,7 +163,22 @@ export const manuscriptListResultSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
 ]);
 
-export const manuscriptDocumentsChangedEventSchema = manuscriptListResultSchema;
+export const manuscriptDocumentsChangedEventSchema = z.discriminatedUnion("outcome", [
+  z
+    .object({
+      outcome: z.literal("success"),
+      projectId: z.uuid(),
+      documents: z.array(manuscriptPathSchema),
+    })
+    .strict(),
+  z
+    .object({
+      outcome: z.literal("error"),
+      projectId: z.uuid(),
+      error: desktopOperationErrorSchema,
+    })
+    .strict(),
+]);
 
 export const manuscriptReadResultSchema = z.discriminatedUnion("outcome", [
   z
@@ -169,10 +186,29 @@ export const manuscriptReadResultSchema = z.discriminatedUnion("outcome", [
       outcome: z.literal("success"),
       relativePath: manuscriptPathSchema,
       content: z.string(),
+      revision: z.string().regex(/^[a-f0-9]{64}$/),
     })
     .strict(),
   z.object({ outcome: z.literal("error"), error: desktopOperationErrorSchema }).strict(),
 ]);
+
+export const documentChangedEventSchema = z
+  .object({
+    projectId: z.uuid(),
+    relativePath: manuscriptPathSchema,
+    revision: z.string(),
+    origin: z.enum(["editor", "agent", "system"]),
+  })
+  .strict();
+
+export const projectActivityEventSchema = z
+  .object({
+    projectId: z.uuid(),
+    activeChatCount: z.number().int().nonnegative(),
+    pendingApprovalCount: z.number().int().nonnegative(),
+    materialImporting: z.boolean(),
+  })
+  .strict();
 
 export const materialListResultSchema = z.discriminatedUnion("outcome", [
   z
@@ -284,6 +320,8 @@ export type DesktopProjectOperationResult = z.infer<typeof desktopProjectOperati
 export type ManuscriptListResult = z.infer<typeof manuscriptListResultSchema>;
 export type ManuscriptDocumentsChangedEvent = z.infer<typeof manuscriptDocumentsChangedEventSchema>;
 export type ManuscriptReadResult = z.infer<typeof manuscriptReadResultSchema>;
+export type DocumentChangedEvent = z.infer<typeof documentChangedEventSchema>;
+export type ProjectActivityEvent = z.infer<typeof projectActivityEventSchema>;
 export type MaterialListResult = z.infer<typeof materialListResultSchema>;
 export type MaterialReadResult = z.infer<typeof materialReadResultSchema>;
 export type MaterialImportResult = z.infer<typeof materialImportResultSchema>;
@@ -315,6 +353,10 @@ export interface CleoDocDesktopApi {
   readonly listManuscriptDocuments: () => Promise<ManuscriptListResult>;
   readonly onManuscriptDocumentsChanged: (
     listener: (event: ManuscriptDocumentsChangedEvent) => void,
+  ) => () => void;
+  readonly onDocumentChanged: (listener: (event: DocumentChangedEvent) => void) => () => void;
+  readonly onProjectActivityChanged: (
+    listener: (event: ProjectActivityEvent) => void,
   ) => () => void;
   readonly readManuscriptDocument: (relativePath: string) => Promise<ManuscriptReadResult>;
   readonly listMaterials: () => Promise<MaterialListResult>;
