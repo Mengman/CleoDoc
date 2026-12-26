@@ -119,7 +119,7 @@ CleoDoc 是一款面向普通中文用户的文档原生 AI Agent 应用。用�
 
 主笔收到统计后可以继续调用 `write_draft`，也可以停止 Tool Call 并给出交付说明或询问用户。产品不引入 `finish_draft`；停止写入就是本轮完成。`write_draft` 只写可恢复的工作 Draft，不直接覆盖用户已经批准的正式正文；Draft 进入正式作品仍遵循 ChangeSet、评审和版本规则。
 
-完整协议、统计算法、失败处理和开放决策见[文档处理设计中的 Draft 写入与文本统计](./technical-design/文档处理设计.md#18-draft-写入与文本统计)。
+完整协议、统计算法、失败处理和开放决策见[CDM 设计中的 Draft 写入与文本统计](./technical-design/CDM_DOCUMENT_FORMAT_DESIGN.md#13-draft-写入与文本统计)。
 
 ### 3.5 主笔个性、风格与特长（后续需求）
 
@@ -145,7 +145,7 @@ CleoDoc 是一款面向普通中文用户的文档原生 AI Agent 应用。用�
 
 ### 4.2 资料摄取与增量索引
 
-统一内部文档协议见 [CDM 设计](./technical-design/CDM_DOCUMENT_FORMAT_DESIGN.md)；资料解析和切片见[资料解析与切片设计](./technical-design/DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md)；Chunk、FTS5、Embedding 和可替换向量后端见[本地 RAG 设计](./technical-design/LOCAL_RAG_INGESTION_DESIGN.md)。
+统一内部文档协议见 [CDM 设计](./technical-design/CDM_DOCUMENT_FORMAT_DESIGN.md)；资料解析、切片、Chunk、FTS5、Embedding 和可替换向量后端见[本地 RAG 设计](./technical-design/LOCAL_RAG_INGESTION_DESIGN.md)。
 
 当前支持粘贴内容以及 TXT、Markdown 导入。后续已确认增加 PDF、EPUB、MOBI 的资料导入与展示；PDF.js 作为 PDF 接入候选。各格式的解析、阅读和来源定位规则在对应阶段设计，保留原件并与现有资料系统衔接。DOCX 等其他资料格式继续等待范围确认。
 
@@ -332,7 +332,7 @@ Git 负责提供两个版本的文件树和 Blob，CleoDoc 在其上计算文档
 
 ### 6.4 稳定 CDM Node ID
 
-正文使用 CDM 作为目标事实格式。除 Schema 明确声明为样式 Mark 的标签外，其他 Node 都通过 `id` 属性保存稳定标识；`<p>`、`<h1>`、`<li>` 等都可以作为基本文档单位。Node ID 由 CleoDoc 生成，随 CDM 一起进入版本管理，内容修改和移动不改变 ID。LLM 通过 Node ID 插入、替换内容、删除和移动节点，不使用视觉行号。完整规则见 [CDM 设计](./technical-design/CDM_DOCUMENT_FORMAT_DESIGN.md)和[文档处理设计](./technical-design/文档处理设计.md)；当前 Markdown 文档的过渡方式尚未确定。
+正文使用 CDM 作为目标事实格式。除 Schema 明确声明为样式 Mark 的标签外，其他 Node 都通过 `id` 属性保存稳定标识；`<p>`、`<h1>`、`<li>` 等都可以作为基本文档单位。Node ID 由 CleoDoc 生成，随 CDM 一起进入版本管理，内容修改和移动不改变 ID。LLM 通过 Node ID 插入、替换内容、删除和移动节点，不使用视觉行号。完整规则见 [CDM 设计](./technical-design/CDM_DOCUMENT_FORMAT_DESIGN.md)；当前 Markdown 文档的过渡方式尚未确定。
 
 书籍类作品使用 `<book>`、可选 `<volume>`、`<chapter>` 和 `<chapter-ref>` 表达逻辑结构，默认每个 Chapter 保存为独立 CDM 文件，由 `book.cdm.xml` 管理卷、章节和顺序。Volume 文件夹只是可选的物理整理方式，不能代替 `<volume>` 语义。论文、新闻和独立专业文章沿用 HTML `<article>`；`<story>`、`<screenplay>` 和 `<series>` 暂不进入 CDM v1。
 

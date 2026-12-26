@@ -23,7 +23,7 @@ read/write/edit 保留 pi 原生名称、原有业务字段和 prepareArguments 
 
 正文路径以 manuscript 为业务目录：既可给 chapter.md，也可给 manuscript/chapter.md，批准显示统一后的项目相对路径。TXT 只读；资料由 MaterialService 的查询用例访问。内部 .cleo 状态和资料事实文件不作为普通正文修改对象。
 
-默认不启用 bash、powershell、ls/find/grep、任意 MCP 或第三方工具自动发现。正文发现由 list_documents 提供；显式接入 pi-web-access，仅开放 web_search、fetch_content、get_search_content，均为低风险读取，使用现有 guardTool 执行边界。具体输入、服务与缓存隔离见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
+默认不启用 bash、powershell、ls/find/grep、任意 MCP 或第三方工具自动发现。正文发现由 list_documents 提供；显式接入 pi-web-access，仅开放 web_search、fetch_content、get_search_content，均为低风险读取，使用现有 guardTool 执行边界。具体范围与隔离见下文第 6 节。
 
 ## 2. 代码与职责
 
@@ -120,12 +120,36 @@ DocumentService.save 的 options 可指定 overwrite、expectedContentHash 与 s
 
 这些是应用内按文件串行与乐观版本检查；项目写锁不等于锁住外部编辑器。当前不提供跨程序文件锁、Draft 或版本历史。
 
-## 6. 验收入口
+## 6. Web 工具（pi-web-access）
 
-运行 npm test -- packages/agent-tools/src。三个专项文件通过真实 pi dispatch、真实项目/SQLite 和 fake 模型验证：
+直接加载 [pi-web-access](https://github.com/nicobailon/pi-web-access)（固定 npm 版本 `0.44.0`），复用其搜索、HTTP 访问、正文提取、结果分页和磁盘缓存，不复制实现，也不增加 Web Service 或结果数据库。后续已确认增加用户自选 Web 搜索提供商能力（尚未排期，见 [开发计划](../DEVELOPMENT_PLAN.md)）。
 
-- authorization.test.ts：三种决定、跨 Session 缓存、文件/工具/项目/应用生命周期隔离、原生 hook 改参、固定执行快照、取消与迟到决定、嵌套调用以及错误接入拒绝。
-- file-tools.test.ts：读取版本、原生替换与 Diff、过期覆盖拒绝、提交前并发修改、遍历/绝对路径/符号链接、审批期间重定向、提交后取消、TXT 只读、UTF-8 校验与错误脱敏。
-- material-tools.test.ts：实际资料导入/索引后的低风险零审批链路、RAG 与相邻片段、来源约束、参数范围及显式工具白名单。
+### 6.1 功能范围与隔离
 
-Web 专项测试见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)，真实模型与安装版检查见 [发行验收](../RELEASE_VALIDATION.md)。
+| 工具 | 功能 | 当前允许的输入 |
+| --- | --- | --- |
+| `web_search` | 通过 Exa 公共 MCP 搜索，返回标题、链接与摘要 | `query` / `queries`、`numResults`、`recencyFilter`、`domainFilter` |
+| `fetch_content` | 读取公开 HTTP/HTTPS 地址，提取可读正文；长内容返回 `responseId` | `url` / `urls` |
+| `get_search_content` | 用原生结果 ID 获取缓存的完整内容或后续片段 | 保留插件原生参数（`responseId`、`urlIndex`、`offset`、`limit`） |
+
+- **低风险与最小外发**：三工具均无需审批；搜索只提交本次查询，抓取只访问明确 URL，不自动发送项目、资料或聊天历史；结果不会自动导入资料或 RAG。
+- **能力收窄**：当前搜索固定为无需 Key 的 Exa MCP，正文读取固定为 HTTP；不提供切换服务、登录、代理、远端写入、GitHub 克隆、媒体解析或浏览器自动化，参数 Schema 与之保持一致。
+- **Session 与缓存隔离**：Web 参数拒绝文件协议、URL 登录凭据及视频入口；插件 HTTP 层校验私网地址与重定向目标。`get_search_content` 要求 `responseId` 属于当前 Session 分支的原生 `web-search-results` custom 条目，禁止跨 Session 读取。缓存属于可清理缓存，不能作为资料事实源。
+- **生命周期与失败**：每个原生 Session 绑定插件事件，关闭项目或闲置回收先发 `session_shutdown` 再 `dispose`。网络失败、私网拒绝、超时或超出 5 MiB 响应上限时转为安全应用错误返回，保留必要提示并丢弃上游路径或诊断 details。
+
+### 6.2 装配职责与软件配置
+
+- `agent-tools/web-access.ts`：`initializeWebAccess` 生成插件策略并动态导入原生 `ExtensionFactory`；`createWebAccessExtension` 筛选三工具、收窄参数并复用 `guardTool` 接入取消、授权与错误边界。
+- `agent/project-agent.ts::openProjectAgent`：统一加载插件、包装 Web 工具并注入 `PiSessions`；`session-resources.ts` 通过 `extensionFactories` 显式加载（关闭环境自动发现）；`configured-agent-session.ts` 仅激活项目工具与这三个 Web 工具。
+- **软件配置**：默认 `web.enabled: true`、`web.fetchTimeoutMs: 30000`、`web.maxInlineChars: 12000`（修改 YAML 后重启生效）。`<CleoDoc 软件目录>/pi/web-search.json` 由宿主从上述字段生成，不是第二配置入口；初始化在首次 import 前设置进程内 `PI_CODING_AGENT_DIR` 并清除进程继承的 `EXA_API_KEY`。
+
+## 7. 验收入口
+
+运行 `npm test -- packages/agent-tools/src`。专项文件通过真实 pi dispatch、真实项目/SQLite 和 fake 模型验证：
+
+- `authorization.test.ts`：三种决定、跨 Session 缓存、文件/工具/项目/应用生命周期隔离、原生 hook 改参、固定执行快照、取消与迟到决定、嵌套调用以及错误接入拒绝。
+- `file-tools.test.ts`：读取版本、原生替换与 Diff、过期覆盖拒绝、提交前并发修改、遍历/绝对路径/符号链接、审批期间重定向、提交后取消、TXT 只读、UTF-8 校验与错误脱敏。
+- `material-tools.test.ts`：实际资料导入/索引后的低风险零审批链路、RAG 与相邻片段、来源约束、参数范围及显式工具白名单。
+- `web-access.test.ts`：三工具、来源、分页、同 Session 重开、跨 Session 隔离、取消、超时、响应上限、私网/重定向拒绝、关闭开关、扩展加载失败与资源清理。
+
+真实网络验证可通过 `npm run validate:web:live`（真实 Exa 公共 MCP 与 RFC 文档读取，fake 模型）和 `npm run validate:desktop:interaction` 执行；真实模型与最终安装包检查见 [发行验收](../RELEASE_VALIDATION.md)。

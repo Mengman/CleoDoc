@@ -20,11 +20,11 @@
 | [AgentSessions](../../packages/contracts/src/chat.ts) | 创建、列表、重命名、历史、生成、压缩和项目关闭端口。 |
 | [openProjectAgent](../../packages/agent/src/project-agent.ts) | Agent 统一装配入口，加载 Web 插件、创建项目工具并打开 PiSessions；不依赖 Desktop。 |
 | [PiSessions](../../packages/agent/src/pi-sessions.ts) | 实现端口；一个 Map 管缓存、每条 Session 的运行状态、配置更新、事件和闲置回收。 |
-| [createConfiguredAgentSession](../../packages/agent/src/configured-agent-session.ts) | 首次执行时装配并返回 Promise<AgentSession>。没有 PiHost 包装对象。 |
+| [createConfiguredAgentSession](../../packages/agent/src/configured-agent-session.ts) | 首次执行时装配并返回 Promise<AgentSession>。 |
 | [pi-model](../../packages/agent/src/pi-model.ts) | 将明确选择的供应商、模型、能力和 Key 配置到该 Session 独立的 ModelRuntime。 |
-| [session-resources](../../packages/agent/src/session-resources.ts) | 返回原生 DefaultResourceLoader，加载当前操作的系统/项目指令和宿主明确选择的扩展。 |
+| [session-resources](../../packages/agent/src/session-resources.ts) | 返回原生 DefaultResourceLoader，加载当前操作的系统/项目指令、技能占位槽与宿主明确选择的扩展。 |
 | [pi-stream-errors](../../packages/agent/src/pi-stream-errors.ts) | 仅通过 sanitizePiStreamErrors 脱敏错误，保留原生事件、部分输出和上下文溢出识别。生成和摘要共用此入口。 |
-| [session-files](../../packages/agent/src/session-files.ts) | JSONL 项目边界、损坏/重复 ID 检查、保存核对与同步；只有函数，没有 SessionStore。 |
+| [session-files](../../packages/agent/src/session-files.ts) | JSONL 项目边界、损坏/重复 ID 检查、保存核对与同步。 |
 | [session-history](../../packages/agent/src/session-history.ts) | 投影当前分支完整记录，包括压缩前消息、工具结果、思考和压缩边界。 |
 | [DocumentService](../../packages/project/src/document-service.ts) | UI 与工具共用的正文保存入口，按文件排队并检查版本。 |
 
@@ -166,7 +166,7 @@ Renderer 状态只供展示。操作结束后重新加载 JSONL 历史，失败�
 
 已有 sessionId、历史和标题保持不变。指令更新影响下一轮模型请求，历史中的原有快照不会被改写。需要立即切换模型时，先取消当前任务，再发送新一轮请求。
 
-缺失、不可用或不支持的选择明确失败；拒绝 SDK 的隐式模型替换。Key 仅由 readApiKey 注入内存，不生成 pi auth.json/models.json，不进入 JSONL 或业务事件。资源加载关闭环境中的扩展、AGENTS、skills、模板和内置 MCP 自动发现；工具来自 createProjectTools，以及显式注入的 pi-web-access 三个 Web 工具。关闭原生 AgentSession 前发送 session_shutdown，等待扩展释放资源后再 dispose；指令重载的扩展生命周期由 SDK 负责。Web 的 Exa MCP 是插件固定的搜索传输，不是开放 MCP 自动发现，见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
+缺失、不可用或不支持的选择明确失败；拒绝 SDK 的隐式模型替换。Key 仅由 readApiKey 注入内存，不生成 pi auth.json/models.json，不进入 JSONL 或业务事件。资源加载关闭环境中的扩展、AGENTS、skills、模板和内置 MCP 自动发现；工具来自 createProjectTools，以及显式注入的 pi-web-access 三个 Web 工具。关闭原生 AgentSession 前发送 session_shutdown，等待扩展释放资源后再 dispose；指令重载的扩展生命周期由 SDK 负责。Web 的 Exa MCP 是插件固定的搜索传输，不是开放 MCP 自动发现，见 [工具与授权](./TOOL_CALL_DESIGN.md#6-web-工具pi-web-access)。
 
 ### Desktop 模型设置与凭据
 
@@ -186,11 +186,11 @@ API Key 由 Main 的系统安全存储保护，仅提供给对应 Provider 的�
 
 ## 原生压缩与完整历史
 
-先使用 pi 默认压缩：自动阈值与溢出恢复由 SDK 决定，手动调用 AgentSession.compact。不再注入中文主笔摘要扩展，也不额外替换工具结果或维护分段摘要链。参数仅为原生 enabled、reserveTokens、keepRecentTokens；预留与保留总量需小于所选模型窗口。
+使用 pi 默认压缩：自动阈值与溢出恢复由 SDK 决定，手动调用 AgentSession.compact。不额外替换工具结果或维护分段摘要链。参数仅为原生 enabled、reserveTokens、keepRecentTokens；预留与保留总量需小于所选模型窗口。
 
 摘要失败保留原始记录并报告；内容不足时提示无需压缩。模型上下文使用原生压缩投影，完整历史使用 getBranch 的原始消息和压缩条目，不混入兄弟分支，不另存 DTO。摘要不成为作品事实源。
 
-请求超时通过原生 SettingsManager 的 retry.provider.timeoutMs 设置，沿用配置字段 connectionMs；实际语义由 pi 的协议实现决定。普通请求重试关闭，原生上下文溢出恢复保留。旧 streamIdleMs 字段和 Provider 已删除；当前不另建响应体空闲检测，不将原生请求超时描述为流空闲超时。
+请求超时通过原生 SettingsManager 的 retry.provider.timeoutMs 设置，沿用配置字段 connectionMs；实际语义由 pi 的协议实现决定。普通请求重试关闭，原生上下文溢出恢复保留；当前不另建响应体空闲检测，不将原生请求超时描述为流空闲超时。
 
 整轮操作的 overallMs 由 PiSessions 管理，涵盖模型、工具和压缩。输出 Token 上限由原生模型配置和摘要预算决定，取消调用 AgentSession.abort。sanitizePiStreamErrors 不覆盖超时、Token 参数或取消信号，只在保存前脱敏错误文本；保留原生部分输出、用量和终止状态，上下文错误保留安全标记供 pi 判断。工具轮数通过原生 finishTurn 限制，达到上限时已完成结果仍可在原 Session 中继续使用。
 
@@ -221,4 +221,4 @@ npm run validate:desktop:interaction
 
 该命令构建后启动隐藏 Electron，使用真实 Renderer、Preload、可信 IPC、项目和 Session，推理、索引与 Web 传输使用固定样例。实际检查资料检索、审批、写入/编辑、正文刷新、改名、设置切换、A/B 并行、独立停止、Web 三工具与重开。报告和截图位于 `.npm-cache/desktop-interaction/`。
 
-完整测试继续通过 `npm test` 运行。人工检查授权消息、切换体验、压缩后历史、正文和 JSONL 恢复；真实远程模型与安装版验收见 [发行验收](../RELEASE_VALIDATION.md)，Web 范围见 [Web 工具](./PI_WEB_ACCESS_DESIGN.md)。
+完整测试继续通过 `npm test` 运行。人工检查授权消息、切换体验、压缩后历史、正文和 JSONL 恢复；真实远程模型与安装版验收见 [发行验收](../RELEASE_VALIDATION.md)，Web 范围见 [工具与授权](./TOOL_CALL_DESIGN.md#6-web-工具pi-web-access)。

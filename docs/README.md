@@ -10,16 +10,15 @@
 
 ## 技术设计
 
-[技术设计总览与索引](./technical-design/ARCHITECTURE_OVERVIEW.md) 是技术阅读入口，包含整体架构、project 业务切片、资料处理与事件流程、源码映射，以及各领域专题索引。当前代码的架构瓶颈诊断、目标架构改造方案及问题解决对照见 [架构问题诊断与演进设计](./technical-design/ARCHITECTURE_EVOLUTION_DESIGN.md)。
+[技术设计总览与索引](./technical-design/ARCHITECTURE_OVERVIEW.md) 是技术阅读入口，包含整体架构、project 业务切片、资料处理与事件流程、源码映射，以及各领域专题索引。
 
-所有技术设计集中于 `technical-design/`，包括 Session、工具授权、Desktop 接入、数据存储、本地 RAG、配置、UI、后续文档协议与架构演进设计。
+所有技术设计集中于 `technical-design/`，包括对话运行、工具授权与 Web 工具、数据存储、本地 RAG 与解析切片、软件配置、桌面 UI 与 CDM 文档协议。
 
-## 验证与测量
+## 验证与验收
 
 | 文档 | 内容 |
 | --- | --- |
 | [发行与验收](./RELEASE_VALIDATION.md) | 自动验证方法、样例边界和待完成人工发布门 |
-| [Embedding 测量记录](./EMBEDDING_BENCHMARK_BASELINE.md) | 标明时间与适用范围的历史 CPU/GPU 数据 |
 
 ## 维护规则
 

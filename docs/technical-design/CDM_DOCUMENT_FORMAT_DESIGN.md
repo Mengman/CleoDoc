@@ -362,7 +362,7 @@ flowchart TD
     NATIVE --> EXPORT["Markdown / TXT / DOCX / EPUB"]
 ```
 
-对导入资料而言，CDM 只在解析与切片之间传递结构。Chunk 入库后只保存纯文本及独立来源字段，不保存 CDM 标签、Node ID 或片段；长期引用通过 Source、Chunk 和原文字节范围回溯，不经过临时 CDM。完整规则见[资料解析与切片设计](./DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md)。
+对导入资料而言，CDM 只在解析与切片之间传递结构。Chunk 入库后只保存纯文本及独立来源字段，不保存 CDM 标签、Node ID 或片段；长期引用通过 Source、Chunk 和原文字节范围回溯，不经过临时 CDM。完整规则见[本地 RAG 设计](./LOCAL_RAG_INGESTION_DESIGN.md)。
 
 对 AI 和用户创作的原生文档而言，CDM 仍是展示、编辑、版本比较和导出的事实源，展示层与编辑器不能建立另一套无法往返的文档模型。
 
@@ -447,3 +447,178 @@ flowchart TD
 `draft-1` 暂不接受 `style`。这是因为安全样式属性和值的白名单仍未确认，并不表示 CDM 放弃样式能力。`<comment>` 和 `<reference>` 当前只实现已经确认的最小属性约束；其最终锚点和嵌套语义仍属于待讨论范围。
 
 当前 `draft-1` 将 `<strong>`、`<em>`、`<mark>` 和 `<i>` 作为无需 ID 的样式 Mark；`<a>` 与 `<code>` 具有独立语义，作为需要 ID 的 Node。导入解析固定展平纯样式 Mark，但保留链接和代码 Node。临时 CDM 仍使用随机 Node ID；“相同输入产生相同规范化解析结果”明确忽略这些临时 ID，只比较结构、文字、警告、顺序和原文字节范围，Chunk 不能依赖临时 ID。
+
+## 12. 节点级读写与审批协议（后续设计）
+
+> 后续设计：CDM 节点编辑、Draft 与精确统计尚未实现（当前正文仍为 Markdown/TXT，实际 `read`、`write`、`edit` 工具以[工具设计](./TOOL_CALL_DESIGN.md)为准），实施前需重新评审。
+
+### 12.1 候选 `read_project_document` 节点读取
+
+当前生产工具是 pi 原生 `read` 的业务适配。下述 CDM 读取协议是未来节点编辑的候选方案；引入时需重新评审工具命名、Schema 和返回格式。
+
+```ts
+interface ReadProjectDocumentInputV3 {
+  document: string;
+  nodeId?: string;
+  before?: number;
+  after?: number;
+}
+
+interface ReadProjectDocumentOutputV3 {
+  document: string;
+  revision: string;
+  selectedNodeId: string | null;
+  content: string;
+  previousNodeId: string | null;
+  nextNodeId: string | null;
+  truncated: boolean;
+}
+```
+
+- `document`：当前项目内的公开文档引用，不能是数据库内部 ID 或任意绝对路径。
+- `nodeId`：可选锚点；提供时读取该 Node 及其必要结构，不提供时从文档根开始读取上下文预算允许的 CDM。
+- `before`、`after`：可选的同级相邻 Node 数量，用于获得编辑上下文。
+- `content` 是完整 CDM 或可独立解析的 CDM 片段。`revision` 是后续写入使用的公开并发令牌；读取结果不返回 `contentHash`、数据库 Row ID、FTS Rank 或其他实现字段。
+
+### 12.2 文档写入与 `edit_cdm_document`
+
+- `write_project_document`：继续负责创建新的 CDM 文档或全文替换已有文档；已有文档只有在模型明确声明全文替换意图、携带当前 Revision 并获得用户批准后才能覆盖。
+- `edit_cdm_document`：所有局部 DOM 变更由一个节点编辑 Tool 承担，通过 `operation` 区分语义，一次调用只执行一个操作：
+
+```ts
+interface EditCdmDocumentInput {
+  document: string;
+  baseRevision: string;
+  edit:
+    | { operation: "insert_before"; targetId: string; node: string }
+    | { operation: "insert_after"; targetId: string; node: string }
+    | { operation: "replace_content"; targetId: string; content: string }
+    | { operation: "delete"; targetId: string }
+    | { operation: "move_before"; nodeId: string; targetId: string }
+    | { operation: "move_after"; nodeId: string; targetId: string };
+}
+```
+
+规则：
+
+- `node` 是一个待插入的 CDM Node；其中必需但缺失的 ID 由 CleoDoc 补齐。
+- `content` 是目标 Node 的完整内部 CDM，可以包含文本和 Mark，但不能改变目标 ID。
+- `delete` 是唯一删除语义，不把空内容解释为删除。
+- `move_*` 首版只支持同一父 Node 下的移动。
+- 所有内容先经过严格 XML 解析、CDM Schema 和父子嵌套校验。
+
+### 12.3 公共写入结果与陈旧写入保护
+
+每次读取返回一个文档 Revision，每次局部写入必须将其作为 `baseRevision` 带回：Revision 一致才进入校验、审批和写入；不一致则返回稳定错误 `DOCUMENT_CHANGED`，要求重新读取目标 Node。用户、其他 Tool 或未来 GUI 修改文档后，旧 Revision 不能继续写入。
+
+局部和全文写入共享紧凑的模型可见结果（不返回正文、`contentHash` 或数据库 Row ID）：
+
+```ts
+interface ProjectDocumentMutationResult {
+  status: "written";
+  document: string;
+  revision: string;
+  operation:
+    | "create"
+    | "replace_document"
+    | "insert_before"
+    | "insert_after"
+    | "replace_content"
+    | "delete"
+    | "move_before"
+    | "move_after";
+  affectedNodeIds: string[];
+  createdNodeIds: string[];
+}
+```
+
+### 12.4 审批、安全与上下文边界
+
+未来 CDM 正文修改应接入现有工具授权与文件版本保护，提供真实的操作及目标信息：
+
+```text
+读取带 Node ID 和 Revision 的 CDM
+→ LLM 选择插入、内容替换、删除或移动
+→ CleoDoc 校验项目范围、Revision、Node ID 和 CDM Schema
+→ 展示目标节点和修改预览（文档相对路径、操作类型、目标 Node ID、旧/新内容或移动位置）
+→ 用户批准 → 再次校验文档 Revision → 原子写入 → 返回新 Revision 和受影响 Node ID
+```
+
+- **文件安全**：所有文档引用限制在当前项目授权范围内；写入使用临时文件、同步和原子替换，校验失败、用户拒绝或磁盘错误不留下部分写入；普通聊天、Tool Result 和 Debug 日志不保存第二份正文事实源。
+- **Session 上下文**：Session 压缩继续使用 pi 原生方案，不维护文档读取结果的独立压缩投影。
+- **首版边界**：不使用视觉行号、任意 JSON Patch、unified diff、字符偏移或模糊文本补丁；不让 LLM 直接操作绝对路径、文件字节偏移或数据库记录；不在首版实现多节点批量事务编辑与跨父节点移动。
+- **后续研究与待确认**：多节点原子修改、跨父节点移动、Node 内 Unicode 安全范围标注、大型 CDM 分页与 Token 成本；`read_project_document` 开头分页与 `before`/`after` 上限、审批前 Diff 生成位置、CDM Revision 持久化方式以及 `edit_cdm_document` 的暴露方式待实施前确认。
+
+## 13. Draft 写入与文本统计
+
+### 13.1 背景与目标
+
+LLM 很难仅凭自身生成过程准确估计中文文稿的实际字数。CleoDoc 需要提供确定性的本地统计，让主笔在写入 Draft 后知道实际字数，再由主笔判断是否继续写作、补充内容、修订或向用户询问。
+
+- 正文只在 Draft 工作区展示一次，不复制到聊天消息中。
+- 对每次成功写入提供确定性的字符数、字数和标点符号数，以紧凑 Tool Result 返回，不根据目标字数截断或自动重写。
+- 保持 Draft 写入可恢复、可审计、可重试，不允许 `write_draft` 直接覆盖用户已批准的正式正文。
+- 不为普通聊天内容计算统计；不设计 `finish_draft`（模型停止调用 `write_draft` 即表示本轮不再写入）。
+
+### 13.2 核心交互协议
+
+每个 Assistant 轮次必须在以下模式中选择一种，同一轮不得混合：
+
+1. **沟通模式**：输出普通 Assistant Content，用于解释、评审、提问和交付说明；不调用 `write_draft`。
+2. **文稿模式**：Assistant Content 为空，直接调用 `write_draft`，正文放在 Tool 参数的 `content` 中。聊天窗口只展示紧凑写入状态卡片（如“已向第一章追加 1,684 字”），不展示 `write_draft.content`。
+
+`write_draft` 成功后，标准 `tool` 角色把写入结果和统计返回给模型，模型据此决定继续调用 `write_draft`、查询资料、结束交付或向用户提问（不以对话形式复述 Tool Result）。达到最大轮数、总时限、费用上限或收到取消信号时中止本轮。
+
+### 13.3 `write_draft` Tool 契约草案
+
+`write_draft` 只修改可恢复的工作 Draft，不直接覆盖已批准正文或作品 Canon；Draft 进入正式正文仍通过后续交付、ChangeSet 和用户审批完成。
+
+```ts
+interface WriteDraftInput {
+  documentId: string;
+  operation: "append" | "replace" | "patch"; // 首个实现可仅支持 append
+  baseRevision: number;
+  format: "markdown-v1" | "cdm-v1";
+  content: string;
+}
+
+interface WriteDraftResult {
+  status: "written";
+  documentId: string;
+  revision: number;
+  written: TextStatistics;
+}
+```
+
+> 注：契约中的 `documentId` 和 `baseRevision` 需在实施前与通用文档引用、Revision/更新时间前置条件及“不暴露数据库内部字段”原则统一。
+
+写入语义要求：
+
+- 流式参数必须完整拼接并校验后才可写入；一次成功调用同时产生新 Draft 版本和写入统计。
+- 同一个 Tool Call 必须具有稳定幂等键，重试或恢复不能造成重复追加。
+- 版本不匹配、格式不支持、内容为空、Schema 无效或项目作用域不符时，不进行部分写入。
+
+### 13.4 文本统计规范（`TextStatistics`）
+
+```ts
+interface TextStatistics {
+  characters: number;
+  words: number;
+  punctuation: number;
+  algorithmVersion: "cleodoc-text-statistics-v1";
+}
+```
+
+- **字符数（`characters`）**：`write_draft.content` 原始字符串的 Unicode Code Point 数量（如 `Array.from(content).length`），包含正文、格式标记、标点、空白和换行，不做 Unicode 规范化。
+- **可见文本提取**：字数和标点符号数都先按 `format` 使用解析器/AST 排除格式字符，再对可见文本统计（例如 Markdown 排除 `#`、`*`、代码围栏和链接目标，保留标题、强调与链接显示文字）。
+- **字数（`words`）**：在可见文本上，每个汉字计 1 字，每个连续英文单词（含内部撇号如 `don't`、`writer's`）计 1 字，排除空白、格式字符和标点。
+- **标点符号数（`punctuation`）**：在可见文本上，使用 Unicode `\p{P}` 统计中英文标点，不计空白、Emoji 及一般数学/货币符号。
+- **示例**：`**你好，world!**` → `characters: 13`、`words: 3`、`punctuation: 2`。
+- **整篇统计**：如后续提供整篇总统计，必须在写入后的最终文档上重新计算，不能简单累加历史分段。
+
+### 13.5 上下文持久化、异常与验收
+
+- **上下文与 Prompt**：`write_draft.content` 不复制为普通 Assistant Message，也不索引为普通对话正文；较早的 `write_draft` 在活跃上下文中投影为文档引用、版本和写入范围，不重复正文。主笔 System Prompt 应明确沟通模式与文稿模式互斥。
+- **异常与违规**：同时输出长篇正文和 `write_draft` 时不自动写入 Assistant Content（允许一次纠正重试）；只输出长篇普通 Content 时不静默转存；流中断/JSON 无效丢弃未提交内容；超时未知结果通过幂等键查询；统计失败不得返回成功。
+- **验收**：需覆盖统计单元测试（中英混排、标点、Markdown 结构、Emoji/代理对、跨平台一致性）、Tool 集成测试（流式拼接、幂等、并发冲突、紧凑返回）与 Agent 行为测试（模式互斥、基于统计决策、自然结束）。
+- **开放决策**：连续数字与非中英文字的计数规则、标题是否全部计入、是否展示整篇总统计、CDM 可见文本提取边界、Draft 版本表及与 Git Revision 的映射，均在实施前用固定样例确认。

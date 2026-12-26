@@ -1,9 +1,7 @@
 # CleoDoc 桌面 UI 结构设计
 
-> 状态：当前确认的结构设计，用于后续 UI 重构与功能接入。
->
 > 本文只确定界面层级、区域职责和共享关系，不冻结视觉样式、尺寸、颜色、间距或具体控件。任何设计图仍然只是阶段性参考。
-
+>
 > 当前 Renderer 已使用 Tailwind、shadcn/ui 和 Radix UI。本文记录有效结构；未实现功能不自动获得 UI 变更授权。
 
 ## 1. 设计目标
@@ -97,7 +95,7 @@ Renderer 构建使用 Tailwind Vite 插件，`components.json` 与 `components/u
 
 同一套 token 在 `:root` 与 `:root[data-theme="dark"]` 中分别定义 Light 与 Dark 模式；System 偏好由 Main 根据操作系统主题解析为其中一种模式。启动时 Main 先设置窗口背景，Renderer 在首次 React 渲染前设置 `data-theme`，避免未来消费 token 的页面出现错误主题闪烁。
 
-主题偏好保存于应用状态的 `state.yaml`，取值为 `light`、`dark` 或 `system`，缺省为 `system`。Preload 只暴露 Schema 校验后的读取与修改接口、启动主题和系统主题变化事件。窗口菜单提供“外观 → 主题”，设置页提供“外观 → 主题”下拉菜单；两处读取和修改同一偏好，选择后立即更新窗口和 Renderer。旧手写页面在迁移前不强行改用 token，避免重复样式改造。
+主题偏好保存于应用状态的 `state.yaml`，取值为 `light`、`dark` 或 `system`，缺省为 `system`。Preload 只暴露 Schema 校验后的读取与修改接口、启动主题和系统主题变化事件。窗口菜单提供“外观 → 主题”，设置页提供“外观 → 主题”下拉菜单；两处读取和修改同一偏好，选择后立即更新窗口和 Renderer。
 
 “毛玻璃感”使用不透明渐变 surface、细边框、柔和阴影和层级色差实现。不得依赖真实透明背景或 `backdrop-filter`；阅读区、编辑器和长列表优先保证文字对比度、滚动性能和跨平台一致性。
 

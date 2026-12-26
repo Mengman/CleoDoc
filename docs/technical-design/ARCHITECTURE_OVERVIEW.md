@@ -30,31 +30,22 @@ pi-coding-agent 提供 Agent Loop、模型协议、原生 Session/JSONL、工具
 | 文档 | 负责说明 |
 | --- | --- |
 | [对话运行与 Desktop 接入](./CHAT_RUNTIME_DESIGN.md) | Desktop/IPC、项目用例、原生 Session 对象、并发回收、配置更新、审批、压缩与历史 |
-| [工具与授权](./TOOL_CALL_DESIGN.md) | 工具清单、参数边界、授权类图/流程、缓存与文件版本保护 |
-| [Web 工具](./PI_WEB_ACCESS_DESIGN.md) | pi-web-access 三工具、配置、网络范围、结果归属与缓存 |
+| [工具与授权](./TOOL_CALL_DESIGN.md) | 工具清单、参数边界、授权类图/流程、缓存、文件版本保护与 Web 工具（pi-web-access） |
 
 ### 项目数据与资料处理
 
 | 文档 | 负责说明 |
 | --- | --- |
 | [项目存储与数据库](./DATABASE_DESIGN.md) | 项目格式、资料事实源、派生表、JSONL、指令、项目锁与恢复 |
-| [资料解析与切片](./DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md) | TXT/Markdown、临时 CDM、Tokenizer 切片与原文定位 |
-| [本地 RAG 与索引](./LOCAL_RAG_INGESTION_DESIGN.md) | FTS、GGUF Embedding、sqlite-vec、融合排序、预算与重建 |
-| [软件配置](./SOFTWARE_CONFIGURATION_DESIGN.md) | YAML 覆盖、系统指令选择、模型目录、安全凭据与生效规则 |
+| [本地 RAG 与索引](./LOCAL_RAG_INGESTION_DESIGN.md) | TXT/Markdown 解析、临时 CDM、Tokenizer 切片、FTS、GGUF Embedding、sqlite-vec 与混合检索 |
+| [软件配置](./SOFTWARE_CONFIGURATION_DESIGN.md) | YAML 覆盖、系统指令选择、模型目录、多槽位安全凭据与生效规则 |
 
 ### 界面与文档协议
 
 | 文档 | 负责说明 | 实现边界 |
 | --- | --- | --- |
 | [桌面 UI 结构](./DESKTOP_UI_STRUCTURE_DESIGN.md) | 导航、共享工作区、主题、状态与导入历史 | 当前结构 |
-| [CDM](./CDM_DOCUMENT_FORMAT_DESIGN.md) | 统一文档语义、Node ID、Schema 与引用 | 最小 Core 已实现；正式 v1 与作品迁移待完成 |
-| [文档处理](./文档处理设计.md) | 节点编辑、Draft、安全应用与精确统计 | 后续协议，实施前重新评审 |
-
-### 架构诊断与后续演进
-
-| 文档 | 负责说明 | 实现边界 |
-| --- | --- | --- |
-| [架构问题诊断与演进设计](./ARCHITECTURE_EVOLUTION_DESIGN.md) | 当前代码的五大架构瓶颈、目标分层与 Worker 方案、问题解决对照及分阶段落地顺序 | 五项架构基线已落地；后续功能阶段待实施 |
+| [CDM](./CDM_DOCUMENT_FORMAT_DESIGN.md) | 统一文档语义、Node ID、Schema、引用、节点编辑与 Draft/文本统计 | 最小 Core 已实现；正式 v1、节点编辑与 Draft 待完成 |
 
 产品目标见 [PRD](../PRD.md)，未完成范围见 [待办](../DEVELOPMENT_PLAN.md)，验证方式与发布门见 [发行验收](../RELEASE_VALIDATION.md)。
 
@@ -117,7 +108,7 @@ sequenceDiagram
 | config | 软件 YAML、主题、多槽位凭据配置及系统指令文件选择；安装默认 system.md 与用户替代文件分离。 |
 | contracts / filesystem   | 公共 Schema、类型、稳定错误；共享路径边界与原子文件保存。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
-project 的生产源码不依赖 Electron、具体数据库或 pi SDK。Desktop 通过 ProjectService 的端口注入存储、写锁、资料适配与宿主服务。PiSessions 属于 agent 技术适配器，直接使用原生 SessionManager 并复用 AgentSession；项目文件检查由 session-files.ts 函数提供。它在宿主服务中装配，随项目取消和关闭；业务 Chat/Session 用例归属 project。
+project 的生产源码不依赖 Electron、具体数据库或 pi SDK。跨包引用统一通过 `@cleodoc/*` 工作区入口完成；根目录 `tsconfig.json` 严格限定为 Node 环境（不含 DOM），Renderer 独立使用 `apps/desktop/src/renderer/tsconfig.json`，并由 ESLint `no-restricted-imports` 强制约束各层依赖边界。Desktop 通过 ProjectService 的端口注入存储、写锁、资料适配与宿主服务。PiSessions 属于 agent 技术适配器，直接使用原生 SessionManager 并复用 AgentSession；项目文件检查由 session-files.ts 函数提供。它在宿主服务中装配，随项目取消和关闭；业务 Chat/Session 用例归属 project。
 
 ## 运行链路
 
@@ -150,4 +141,4 @@ Session 恢复只接受 ID，从当前项目 sessions 目录解析文件。严�
 
 ## Web 能力
 
-`agent-tools/web-access.ts` 装饰上游原生扩展工厂，筛选 `web_search`、`fetch_content`、`get_search_content` 并复用项目执行边界。`agent/project-agent.ts::openProjectAgent` 统一加载插件、创建项目工具并打开 `PiSessions`；Desktop 只提供配置和平台回调。`PiSessions` 通过原生 ResourceLoader 加载并管理每个 Session 的扩展生命周期；搜索、HTTP 与缓存由插件实现。源码职责、隔离与验证见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
+`agent-tools/web-access.ts` 装饰上游原生扩展工厂，筛选 `web_search`、`fetch_content`、`get_search_content` 并复用项目执行边界。`agent/project-agent.ts::openProjectAgent` 统一加载插件、创建项目工具并打开 `PiSessions`；Desktop 只提供配置和平台回调。`PiSessions` 通过原生 ResourceLoader 加载并管理每个 Session 的扩展生命周期；搜索、HTTP 与缓存由插件实现。源码职责、隔离与验证见 [工具与授权](./TOOL_CALL_DESIGN.md#6-web-工具pi-web-access)。

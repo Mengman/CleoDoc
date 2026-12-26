@@ -4,13 +4,13 @@
 >
 > 数据表与字段以 [项目存储设计](./DATABASE_DESIGN.md) 和 `packages/database/src/current-schema.ts` 为准；当前数据库基线为 v1。
 
-本文定义 CleoDoc 如何使用已经生成的纯文本 Chunk 建立本地全文、向量和混合检索，并把 LLM 使用的证据回溯到原始资料。重点回答三个问题：
+本文定义 CleoDoc 如何将导入的 TXT/Markdown 资料解析为临时 CDM、按模型 Tokenizer 切分为纯文本 Chunk，并建立本地全文、向量和混合检索与证据回溯。重点回答三个问题：
 
-1. SQLite、FTS5 和 Embedding 分别承担什么职责。
-2. RAG Tool 向 LLM 暴露哪些 Chunk 信息。
-3. 正式文档中的引用如何通过 Chunk 回到原始 TXT/Markdown。
+1. 原始资料如何解码、解析为临时 CDM 并切分为纯文本 Chunk。
+2. SQLite、FTS5 和 Embedding 分别承担什么职责。
+3. RAG Tool 向 LLM 暴露哪些 Chunk 信息，以及正式文档中的引用如何回溯到原始 TXT/Markdown。
 
-TXT/Markdown 如何解析为临时 CDM、如何丢弃样式并生成纯文本 Chunk，见[资料解析与切片设计](./DOCUMENT_PARSING_AND_CHUNKING_DESIGN.md)。统一内部文档协议见 [CDM 设计](./CDM_DOCUMENT_FORMAT_DESIGN.md)；数据库表字段见[数据库设计](./DATABASE_DESIGN.md)；LLM 如何选择和调用 Tool，见 [Tool Call 技术设计](./TOOL_CALL_DESIGN.md)；未完成事项只在[开发计划](../DEVELOPMENT_PLAN.md)维护。
+统一内部文档协议见 [CDM 设计](./CDM_DOCUMENT_FORMAT_DESIGN.md)；数据库表字段见[数据库设计](./DATABASE_DESIGN.md)；LLM 如何选择和调用 Tool，见 [Tool Call 技术设计](./TOOL_CALL_DESIGN.md)；未完成事项只在[开发计划](../DEVELOPMENT_PLAN.md)维护。
 
 ## 1. 设计目标
 
@@ -86,34 +86,33 @@ flowchart TD
 
 `.cleo/derived` 的具体目录名可以在实现时调整，但其语义必须保持为“可删除、可重建的派生物”，不能成为原始资料的唯一副本。
 
-## 4. 解析与 Chunk 输入边界
+## 4. 解析、切片与 Chunk 输入边界
 
-资料解析先生成临时 CDM 和规范化纯文本；资料导入在保存 Source 元数据前根据 CDM 正文块完成语言检测，根据主语言选择 Embedding 模型，并用该模型 Tokenizer 完成 Token 长度校验和切片。切片实现仍位于 Document Ingestion，但只依赖注入的 Tokenizer 接口，不直接依赖 `node-llama-cpp`。最终写入 RAG 的 Chunk 类型为：
+### 4.1 资料导入、编码与命名规则
 
-```ts
-interface MaterialChunk {
-  chunkId: string;
-  sourceId: string;
-  ordinal: number;
-  content: string;
-  contentHash: string;
-  startOffset: number;
-  endOffset: number;
-  chunkerVersion: string;
-}
-```
+当前支持导入 UTF-8、GB2312、GBK 或 GB18030 编码的 TXT 与 Markdown（PDF、DOCX、网页、图片、OCR 与音视频暂不纳入当前实现）。导入边界按“BOM → 严格 UTF-8 → GB18030”顺序解码，统一以 UTF-8（不含 BOM）保存为项目内副本 `materials/<original-file-name>`（粘贴资料保存为 `materials/<source-id>.txt|md`），并保持原始格式不互转：
 
-这里：
+- **文件与 Title 冲突**：默认 `title` 为去除首尾空白和扩展名后的原始文件名（1–200 字符），项目内必须唯一。单文件导入同时校验 `title` 与目标文件名，任一冲突均拒绝导入且不覆盖既有文件；后续支持文件夹导入时采用逐个文件部分成功，不回滚已成功项。
+- **重命名语义**：修改 `title` 只更新 Source 元数据与 SQLite 投影，不移动或重命名 `materials/` 原件，也不触发重新解析、切片或 Embedding。
+- **Tool 边界**：`MaterialSource.id` 与 `material_sources.id` 仅用于内部关联；三个资料工具以唯一 `title` 选择资料并在内部解析，LLM 可见 JSON 不暴露 Source UUID。
 
-- `content` 只能是规范化纯文本，不含 CDM、XML、Markdown 或标题路径。
-- `startOffset`、`endOffset` 是项目内规范化 UTF-8 TXT/Markdown 资料副本的连续字节范围。
-- Source 文件 Hash 保存在现有 `sources` 表；`MaterialChunk.contentHash` 只校验当前 Chunk 的纯文本，两者语义不同。
-- 临时 CDM 和 Node ID 不进入 RAG 公共类型，也不参与长期引用回溯。
-- `chunk_rowid` 可以在数据库内部关联 FTS 和向量，但不能出现在 Tool Result 或 CDM 中。
+### 4.2 临时 CDM 解析与样式处理
 
-Chunk 是 FTS、Embedding、混合召回和 LLM 证据包的候选单元。它不是事实源，也不创建独立文件；数据库损坏时从原始资料重新解析和切片。
+`packages/document-ingestion` 负责从项目内 UTF-8 TXT/Markdown 生成临时 CDM、解析警告、Node 原文字节范围（内存 Sidecar `nodeRanges`）和纯文本 `ChunkDraft`。解析器不访问项目目录或 SQLite，输出通过 `draft-1` CDM Schema 校验的临时文档（开发期暂存于 `.cleo/derived/documents/<source-id>.cdm.xml`，可随时删除重建）：
 
-### 4.1 资料语言
+- **样式展平**：导入资料固定丢弃加粗、斜体、高亮、颜色等纯展示样式，只保留内部可见文字，同时保留标题、段落、有序/无序列表、引用块、链接、行内代码/代码块与表格等结构语义（该限制不影响原生创作 CDM 使用样式 Mark）。
+- **TXT 解析**：按 `CRLF` / `LF` / `CR` 切分段落，移除每行首尾 Unicode 空白，空行作为间隔而不生成空 `<p>`；不猜测标题，字节范围只覆盖清理后的保留文字。
+- **Markdown 解析**：基于 CommonMark + GFM 表格映射为 `<h1>`–`<h6>`、`<ul>`/`<ol>`/`<li>`、`<blockquote>`、`<code>`/`<pre><code>`、`<a>`、`<table>`/`<tr>`/`<th>`/`<td>`；内嵌 HTML 不予执行或解释，而是转义为普通文字并返回 `RAW_HTML_PRESERVED_AS_TEXT` 警告；图片仅保留替代文字并返回警告。
+
+### 4.3 结构切片与 Chunk 纯文本
+
+切片采用“基于块级段落结构的确定性切片”作为 Baseline（`structural-baseline-v1`）：**先拆分超长块，再在同一章节/标题区域内按原文顺序贪心向前合并小块**。
+
+- **长度与配置**：任何最终 Chunk 必须满足 `countDocumentTokens(chunk.content) <= tokenizer.maxInputTokens`（由当前主语言 GGUF 模型的 Tokenizer 决定，合并后须重新 Tokenize）。软件配置 `rag.chunking.splitSearchWindowRatio`（默认 `0.75`）指定在硬上限前寻找自然边界的窗口；不设最短长度，不跨章节合并，不做尾块重平衡、重叠窗口或语义切片。
+- **块级单元与边界**：`<p>`、标题、`<blockquote>`、`<pre>`、`<table>` 与整个 `<ol>`/`<ul>` 均优先作为整体单元。Markdown 识别的 `<h1>`–`<h6>` 建立新合并区域（标题不向前合并到上一节）。超长 `<p>` 按“强句末（`。！？!?` 含闭合引号/书名号/括号）→ 完整省略号 → 次级标点 → 空白 → Unicode 安全字符边界”切分；超长列表/引用/代码/表格优先按其内部 `<li>`/子块/代码行/表格行降级切分，不在持久化 `content` 中重复复制表头。
+- **纯文本与原文定位**：最终写入 `material_chunks` 的 `MaterialChunk`（`chunkId`、`sourceId`、`ordinal`、`content`、`contentHash`、`startOffset`、`endOffset`、`chunkerVersion`）只保存规范化纯文本与项目内 UTF-8 副本的连续字节范围 `[start_offset, end_offset)`（`start_offset >= 0`、`end_offset > start_offset`），不含 CDM/XML 标签、Node ID、Markdown 标记或标题路径。`start_offset`/`end_offset` 仅在磁盘文件 SHA-256 与 `material_sources.content_hash` 一致时有效；临时预览文件 `.cleo/derived/chunks/<source-id>.chunks.json` 仅供开发期检查，不属于 RAG 存储层。
+
+### 4.4 资料语言
 
 `MaterialSource` 使用语言列表而不是单值：
 
@@ -142,7 +141,7 @@ en → BAAI/bge-small-en-v1.5
 
 数据结构允许未来保存 `["zh", "en"]`，但同一 Source 分别使用多个模型切片、生成向量和融合检索不在本次实现范围。
 
-### 4.2 Tokenizer 与 Token 切片
+### 4.5 Tokenizer 与 Token 切片
 
 Embedding 模型使用 GGUF 格式并由 `node-llama-cpp` 加载。同一个 GGUF 同时提供 Tokenizer 和 Embedding 推理：切片时按需使用 `vocabOnly: true` 分词器；查询向量（`embedQuery`）与批量向量化（`runBatch`）统一由常驻且闲置自动卸载的 `EmbeddingWorkerHost` 在 Worker Thread 中执行，保持当前模型在连续检索与导入期间处于预热状态，闲置超时（默认 5 分钟）或关闭项目时自动释放。不得为每个 Chunk 重复加载模型，也不在主线程执行向量推理。
 

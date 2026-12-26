@@ -35,9 +35,9 @@ CleoDoc 把“配置”和“运行状态”分开保存：
 
 ### Web 工具
 
-软件字段 `web.enabled`（默认 true）、`web.fetchTimeoutMs`（默认 30000，最大 120000）和 `web.maxInlineChars`（默认 12000，最大 100000）允许用户 YAML 覆盖，修改后重启生效。本阶段不新增设置页控件。
+软件字段 `web.enabled`（默认 true）、`web.fetchTimeoutMs`（默认 30000，最大 120000）和 `web.maxInlineChars`（默认 12000，最大 100000）允许用户 YAML 覆盖，修改后重启生效。
 
-搜索固定为无 Key 的 Exa MCP，读取固定为公开 HTTP。`<软件目录>/pi/web-search.json` 只由宿主从软件配置生成；不作为第二配置入口，不加载用户 pi 环境或继承的 Exa Key。字段作用、进程环境与缓存规则见 [Web 工具接入](./PI_WEB_ACCESS_DESIGN.md)。
+搜索固定为无 Key 的 Exa MCP，读取固定为公开 HTTP。`<软件目录>/pi/web-search.json` 只由宿主从软件配置生成；不作为第二配置入口，不加载用户 pi 环境或继承的 Exa Key。字段作用、进程环境与缓存规则见 [工具与授权](./TOOL_CALL_DESIGN.md#6-web-工具pi-web-access)。
 
 ## 2. 合并与错误处理
 
@@ -55,7 +55,7 @@ CleoDoc 把“配置”和“运行状态”分开保存：
 
 应用启动层只加载一次 YAML，并通过 `initializeSoftwareConfig()` 发布进程级配置快照。Desktop Main 组合模块在需要配置时直接调用 `getSoftwareConfig()`，不再把完整 `SoftwareConfig` 作为参数逐层传递。配置不会自动热更新；只有再次显式初始化才会替换当前快照。
 
-这个全局入口只属于 CleoDoc 应用配置，不应成为所有领域包的隐式依赖。Project、Database、RAG、Document Ingestion、Agent 和具体 Provider 适配器不自行读取 YAML。Desktop Main 显式把当前配置、系统指令和安全凭据回调注入 PiSessions；project 与具体运行适配器通过端口接收它们。旧 model-providers 与 CLI 已移除。
+这个全局入口只属于 CleoDoc 应用配置，不应成为所有领域包的隐式依赖。Project、Database、RAG、Document Ingestion、Agent 和具体 Provider 适配器不自行读取 YAML。Desktop Main 显式把当前配置、系统指令和安全凭据回调注入 PiSessions；project 与具体运行适配器通过端口接收它们。
 
 ## 3. 当前默认配置
 

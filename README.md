@@ -2,7 +2,7 @@
 
 CleoDoc 是 AGPLv3、免费、本地优先的中文小说 AI 主笔。作品与本地知识资产是主体；聊天用于委托、解释、决策和评审。
 
-当前产品入口是 Electron + React Desktop。Agent Loop、模型接入、Session 和压缩复用 pi-coding-agent；项目业务、文档、资料处理、UI 与本地 RAG 由 CleoDoc 提供。旧 CLI 和自研 model-providers 已移除。
+当前产品入口是 Electron + React Desktop。Agent Loop、模型接入、Session 和压缩复用 pi-coding-agent；项目业务、文档、资料处理、UI 与本地 RAG 由 CleoDoc 提供。
 
 ## 开发环境
 
@@ -29,7 +29,7 @@ npm run desktop:preview
 
 一个 Session 对应 `.cleo/sessions/` 内的一份 pi JSONL。桌面支持完整历史、标题修改、原生压缩、停止和多个 Session 并行运行。低风险读取/查询直接执行，修改工具显示实际目标并提供“本次允许 / 本次拒绝 / 总是允许”。文件修改仍执行路径和版本校验。
 
-Web 能力直接集成 pi-web-access，提供 `web_search`、`fetch_content`、`get_search_content`。默认使用无需 Key 的 Exa 搜索与公开网页读取，低风险调用无需审批；不自动将结果导入资料。配置与边界见 [Web 工具接入](./docs/technical-design/PI_WEB_ACCESS_DESIGN.md)。
+Web 能力直接集成 pi-web-access，提供 `web_search`、`fetch_content`、`get_search_content`。默认使用无需 Key 的 Exa 搜索与公开网页读取，低风险调用无需审批；不自动将结果导入资料。配置与边界见 [工具与授权设计](./docs/technical-design/TOOL_CALL_DESIGN.md#6-web-工具pi-web-access)。
 
 系统指令默认读取安装资源 `system.md`；可在软件配置中选择用户自己的替代文本文件。项目指令只保存当前一份 `.cleo/INSTRUCTIONS.md`。
 
